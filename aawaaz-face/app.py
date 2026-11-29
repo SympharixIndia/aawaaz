@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 import cv2
 import numpy as np
 from fastapi import FastAPI, HTTPException
-from PIL import Image
+from PIL import Image, ImageOps
 from pydantic import BaseModel
 
 from insightface.app import FaceAnalysis
@@ -53,13 +53,16 @@ def health():
 def embed(req: EmbedRequest):
     try:
         raw = base64.b64decode(_strip_data_url(req.imageBase64))
-        image = Image.open(io.BytesIO(raw)).convert("RGB")
+        image = Image.open(io.BytesIO(raw))
+        image = ImageOps.exif_transpose(image)  # apply camera rotation
+        image = image.convert("RGB")
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="Invalid image") from e
 
     # InsightFace expects a contiguous BGR array (like cv2.imread).
     bgr = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
     faces = _state["fa"].get(bgr)
+    print(f"[embed] image={image.size} faces={len(faces)}", flush=True)
     if len(faces) == 0:
         raise HTTPException(status_code=422, detail="No face detected")
     if len(faces) > 1:

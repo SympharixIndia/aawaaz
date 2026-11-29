@@ -1,7 +1,10 @@
 package com.sympharix.aawaaz.service;
 
 import java.util.List;
+import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -10,8 +13,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Map;
-
 /**
  * Talks to the self-hosted face server (`POST /embed`) to turn a captured photo into a
  * face embedding. Embeddings are L2-normalized, so cosine similarity is a plain dot product.
@@ -19,6 +20,8 @@ import java.util.Map;
  */
 @Service
 public class FaceService {
+
+    private static final Logger log = LoggerFactory.getLogger(FaceService.class);
 
     private final RestClient client;
 
@@ -50,6 +53,7 @@ public class FaceService {
             return out;
         } catch (RestClientResponseException e) {
             // The face server responded with an error status.
+            log.warn("Face /embed {} body={}", e.getStatusCode(), e.getResponseBodyAsString());
             if (e.getStatusCode().is4xxClientError()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Couldn't read a single clear face — please retake the photo.");
