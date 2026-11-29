@@ -210,14 +210,16 @@ Base URL: `http://<host>:8080`. All JSON.
 
 ## Running with Docker
 
-From the repository root, one command builds and starts the backend:
+From the repository root, one command builds and starts everything (the Java backend **and**
+the self-hosted face server, in a single container):
 
 ```bash
 docker compose up --build
 ```
 
 The API comes up on **`http://localhost:8080`** (in-memory DB, seeded with `admin`/`admin123`
-and the categories). The mobile/web app then points its `API_HOST` at this host.
+and the categories); the face server runs inside the same container. The mobile/web app then
+points its `API_HOST` at this host. The first build is slow — it bakes in the face model.
 
 **Translation** is optional: provide a Sarvam key and `docker compose` picks it up automatically
 — either export it, or copy `.env.example` to `.env` and fill it in:

@@ -150,13 +150,16 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done.
 - [x] App: "Scan face" on the worker login (serves both "Register a request" and "Check
       status" via the `destination` builder); username/PIN kept as backup; Android CAMERA permission.
 
-### Step V5-4 — Single-container packaging
-- [ ] One combined Dockerfile (JRE + Python + model + entrypoint running both); update compose.
-- [ ] Android CAMERA permission; graceful permission-denied fallback.
+### Step V5-4 — Single-container packaging ✅
+- [x] Root `Dockerfile` — multi-stage: build the jar, then a Python base + JRE + face deps +
+      baked-in model + the jar; `start.sh` runs the face server (localhost:8000) + the backend
+      (8080). `docker-compose.yml` builds this one image; root `.dockerignore` keeps context small.
+- [x] Android CAMERA permission + graceful camera-unavailable fallback (done in V5-2/3).
 
-### Step V5-5 — Verify
-- [ ] End-to-end on device: register with face → face login on both worker entries → PIN backup works.
+### Step V5-5 — Verify (on a host)
+- [ ] `docker compose up --build`; register with a face; face-login on both worker entries;
+      confirm PIN backup. (Needs Docker + a camera — run on the dev machine / device.)
 
-**Current status:** V5-0..V5-3 done — face server, data model, backend enrolment + 1:N face
-login, and the app camera flows (registration capture + "Scan face"). Last step: V5-4 (fold the
-face server into the single combined container + compose).
+**Current status:** V5 fully implemented on `v5-face-recognition` — face server, data model,
+backend enrolment + 1:N face login, app camera flows, and the single combined container. Only
+hands-on verification (`docker compose up --build` + device camera) remains.
