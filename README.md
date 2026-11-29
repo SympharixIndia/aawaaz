@@ -5,6 +5,8 @@
 Aawaaz is a voice-first system that lets factory workers raise everyday requests — leave,
 early exit, salary advance, health issues, safety concerns — simply by **speaking in their
 own language**, and lets a manager see and act on every request in one prioritized place.
+Workers sign in by **face** (with a username + PIN as backup), and requests are **translated**
+between the worker's language and the manager's automatically.
 
 ---
 
@@ -28,26 +30,32 @@ Aawaaz has two parts that work together:
 
 | Part | Path | What it is |
 |---|---|---|
-| **Mobile app** | [`aawaaz-mobile/`](aawaaz-mobile) | A Flutter (Android) app — the on-floor voice interface for workers and the dashboard for managers. |
+| **Mobile app** | [`aawaaz-mobile/`](aawaaz-mobile) | A Flutter (Android + web) app — the on-floor voice interface for workers and the dashboard for managers. |
 | **Backend** | [`aawaaz-backend/`](aawaaz-backend) | A Java / Spring Boot service exposing the REST API the app talks to. |
+| **Face server** | [`aawaaz-face/`](aawaaz-face) | A small Python (FastAPI) face-embedding service the backend uses for face login. Runs **inside the backend's container**. |
 
-Supporting documents: [`DESIGN.md`](DESIGN.md) (product/architecture vision) and the
-`SPEC_*.md` files (detailed specifications).
+Translation uses the hosted **Sarvam** API. Supporting documents: [`DESIGN.md`](DESIGN.md)
+(vision) and the `SPEC_*.md` files (detailed specifications).
 
 ---
 
 ## Features
 
 **For workers**
-- **Register** with a username, name, a numeric PIN, and a preferred language (Hindi,
-  Bengali, or English).
+- **Register** with a username, name, a numeric PIN, a preferred language (Hindi, Bengali, or
+  English), and a **live face photo**.
+- **Log in by face** — show your face to the front camera and the backend recognises you.
+  Username + PIN works as a backup.
 - **File a request by voice** — the app prompts in the worker's language, the worker speaks,
   and the app reads the request back to confirm before filing it. Each request gets a spoken
   **ticket number**. (A "type instead" option is available where speech isn't usable.)
 - **Automatic categorization** — requests are sorted into Safety, Health, Early exit, Leave,
   Salary advance, or Other, with an urgency level.
-- **Check status** — a worker can look up a request by its ticket number and hear the current
-  status and the manager's reply read aloud in their own language.
+- **Check status** — look up a request by its ticket number **by voice** (say the number) or by
+  typing, and hear the current status and the manager's reply read aloud in your own language.
+
+**Automatic translation** — a worker's request is stored in **English** for the manager, and
+the manager's reply is translated back into the **worker's language** for playback.
 
 **For managers**
 - **One prioritized dashboard** of all requests, grouped by day and sorted by category
@@ -72,9 +80,11 @@ Manager dashboard ◀── reads requests (prioritized) ───────�
 ```
 
 - The **app** handles the voice interaction (speech-to-text for capture, text-to-speech for
-  prompts and playback) and on-device categorization, and calls the backend over HTTP.
-- The **backend** stores workers, requests, and categories, authenticates logins, and serves
-  the prioritized request lists and updates.
+  prompts and playback), the camera capture for face auth, and on-device categorization, and
+  calls the backend over HTTP.
+- The **backend** stores workers, requests, and categories; authenticates logins (password and
+  **face**, via the in-container face server); **translates** requests/replies (Sarvam); and
+  serves the prioritized request lists and updates.
 
 ---
 
@@ -110,6 +120,10 @@ it; without it, text is stored/shown untranslated:
 ```bash
 SARVAM_API_KEY=your_key_here ./mvnw spring-boot:run
 ```
+
+> `./mvnw spring-boot:run` starts only the Java backend — fine for the voice + translation
+> flows. **Face login also needs the face server running.** The easiest way to get everything
+> (backend + face server) is **Docker** — see [Running with Docker](#running-with-docker).
 
 Run the backend tests with:
 
@@ -174,12 +188,12 @@ flutter test
 ## Using the app
 
 **As a worker**
-1. On the home screen, tap **Register (new worker)** and create an account (username, name,
-   numeric PIN, language).
-2. Tap **Register a request**, log in with your username + PIN, then speak your request when
-   prompted. Confirm it when the app reads it back — you'll get a ticket number.
-3. Tap **Check request status**, enter your ticket number, and hear the current status and any
-   manager reply.
+1. On the home screen, tap **Register (new worker)**: enter username, name, numeric PIN and
+   language, then **Capture face** with the front camera.
+2. Tap **Register a request** → **Scan face** (or use username + PIN), then speak your request
+   when prompted. Confirm it when the app reads it back — you'll get a ticket number.
+3. Tap **Check request status** → log in → **say your ticket number** (or type it) and hear the
+   current status and any manager reply, in your own language.
 
 **As a manager**
 1. Tap **Manager** and log in with `admin` / `admin123`.
@@ -195,8 +209,9 @@ Base URL: `http://<host>:8080`. All JSON.
 
 | Method & path | Purpose |
 |---|---|
-| `POST /api/auth/login` | Log in (manager or worker); returns the user. |
-| `POST /api/workers` | Register a worker. |
+| `POST /api/auth/login` | Log in (manager or worker) by username + password. |
+| `POST /api/auth/face` | Log in a worker by face photo (1:N match). |
+| `POST /api/workers` | Register a worker (optionally enrolling a face). |
 | `POST /api/requests` | File a request. |
 | `GET /api/requests?date=YYYY-MM-DD` | Manager listing for a day (priority-sorted). |
 | `GET /api/requests?workerId={id}` | A worker's own requests. |
@@ -237,9 +252,11 @@ outbound HTTPS to `api.sarvam.ai` for live translation.
 ## Tech stack
 
 - **App:** Flutter (Android + web), `provider` for state, `speech_to_text` + `flutter_tts` for
-  voice, `http` + `flutter_dotenv` for backend calls.
+  voice, `camera` for face capture, `http` + `flutter_dotenv` for backend calls.
 - **Backend:** Java 17, Spring Boot 4 (Spring Web MVC, Spring Data JPA), H2 in-memory
-  database, BCrypt password hashing. Translation via the Sarvam API.
+  database, BCrypt password hashing. Translation via the **Sarvam** API.
+- **Face server:** Python (FastAPI) + **InsightFace / ArcFace (ONNX, CPU)** for embeddings;
+  the backend does the 1:N cosine match. Packaged in the same container as the backend.
 
 ---
 
@@ -252,3 +269,5 @@ outbound HTTPS to `api.sarvam.ai` for live translation.
   available, use the app's "type instead" option.
 - For local development the app talks to the backend over plain HTTP; cleartext traffic is
   enabled for that purpose.
+- **Face login** is Android-only and has no liveness/anti-spoofing check (hackathon scope); face
+  embeddings live in the in-memory DB, so they also reset on restart. Username + PIN is the backup.
