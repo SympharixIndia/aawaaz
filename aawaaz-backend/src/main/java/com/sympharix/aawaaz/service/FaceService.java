@@ -1,5 +1,6 @@
 package com.sympharix.aawaaz.service;
 
+import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Map;
 
@@ -8,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -26,7 +28,13 @@ public class FaceService {
     private final RestClient client;
 
     public FaceService(@Value("${face.base-url:http://localhost:8000}") String baseUrl) {
-        this.client = RestClient.builder().baseUrl(baseUrl).build();
+        // Pin HTTP/1.1: the default JDK client attempts an h2c upgrade that the face
+        // server (uvicorn, HTTP/1.1 only) rejects, which drops the request body.
+        HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
+        this.client = RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(new JdkClientHttpRequestFactory(http))
+                .build();
     }
 
     /**
