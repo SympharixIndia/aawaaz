@@ -8,7 +8,8 @@ COPY aawaaz-backend/ ./
 RUN ./mvnw -q -B -DskipTests package
 
 # --- Stage 2: runtime (Python base + JRE + face server + jar) ---
-FROM python:3.11-slim
+# Pin bookworm: it ships OpenJDK 17 (Debian 13/trixie does not).
+FROM python:3.11-slim-bookworm
 WORKDIR /app
 
 # JRE (for the backend) + OpenCV runtime libs (for InsightFace).
