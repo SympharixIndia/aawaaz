@@ -10,6 +10,36 @@ between the worker's language and the manager's automatically.
 
 ---
 
+## 🚀 Run it (one command)
+
+You need **Docker** (with Docker Compose). From the project root:
+
+```bash
+docker compose up --build
+```
+
+Then open the app in a browser:
+
+**http://localhost:8080**
+
+That's the whole setup — **no `.env` file to edit, no API keys required**. The single
+container runs the backend, the face server, and serves the web app together.
+
+- **Manager login:** `admin` / `admin123`
+- **Workers:** register (with a face photo), then log in by face or by username + PIN.
+
+> **Optional — live translation.** Without a key the app runs fully; worker/manager text is
+> just shown untranslated. To enable Sarvam translation, set a key before starting:
+> ```bash
+> SARVAM_API_KEY=your_key docker compose up --build
+> ```
+>
+> **Note on the browser camera.** Face login in the browser needs a secure context, so use
+> `http://localhost:8080` on the machine running Docker. (The full voice + face experience is
+> the Android app; the web UI is the same app served from the backend.)
+
+---
+
 ## The problem
 
 In many factories, hundreds of workers depend on a single manager for everything, with no HR

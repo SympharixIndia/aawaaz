@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -10,10 +11,15 @@ class VoiceService {
   final SpeechToText _speech = SpeechToText();
   bool _sttInitialized = false;
 
+  /// flutter_tts uses different speech-rate scales per platform: ~0.5 is normal
+  /// on Android, but on the web (SpeechSynthesis API) 0.5 is half-speed and
+  /// sounds slow and choppy, so we use the native-normal rate (1.0) there.
+  static const double _speechRate = kIsWeb ? 1.0 : 0.45;
+
   /// Speaks [text] in [languageCode] and completes when playback finishes.
   Future<void> speak(String text, String languageCode) async {
     await _tts.setLanguage(languageCode);
-    await _tts.setSpeechRate(0.45);
+    await _tts.setSpeechRate(_speechRate);
     await _tts.setVolume(1.0);
     await _tts.awaitSpeakCompletion(true);
     await _tts.speak(text);
