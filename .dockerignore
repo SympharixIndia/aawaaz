@@ -1,0 +1,8 @@
+# Keep the build context small: only aawaaz-backend/ and aawaaz-face/ are needed.
+.git/
+aawaaz-mobile/
+**/target/
+**/__pycache__/
+**/.venv/
+*.md
+.env
