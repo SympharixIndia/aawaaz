@@ -13,6 +13,7 @@ import base64
 import io
 from contextlib import asynccontextmanager
 
+import cv2
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from PIL import Image
@@ -56,8 +57,8 @@ def embed(req: EmbedRequest):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="Invalid image") from e
 
-    # InsightFace expects BGR.
-    bgr = np.array(image)[:, :, ::-1]
+    # InsightFace expects a contiguous BGR array (like cv2.imread).
+    bgr = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
     faces = _state["fa"].get(bgr)
     if len(faces) == 0:
         raise HTTPException(status_code=422, detail="No face detected")
