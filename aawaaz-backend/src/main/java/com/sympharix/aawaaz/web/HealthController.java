@@ -7,13 +7,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Minimal landing/health endpoint so the service has something to hit.
- * Real request/worker/manager APIs come in later increments.
+ * Health endpoint. The root path `/` is left to the static web UI
+ * (Flutter web build under resources/static), served by Spring Boot.
  */
 @RestController
 public class HealthController {
 
-    @GetMapping("/")
+    @GetMapping("/health")
     public Map<String, Object> root() {
         return Map.of(
                 "service", "aawaaz-backend",
