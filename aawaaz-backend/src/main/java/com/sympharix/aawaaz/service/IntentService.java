@@ -1,24 +1,48 @@
 package com.sympharix.aawaaz.service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
 
 import com.sympharix.aawaaz.web.dto.IntentResponse;
+
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Classifies a worker's recognised speech into an intent (raise a request vs check a status)
  * and extracts the ticket number / problem text.
  *
- * <p>V6-1 is the <b>rule-based</b> classifier: keyword + numeral matching across Hindi, Bengali,
- * and English. It needs no API key and always runs. V6-2 adds an LLM path on top that falls back
- * to {@link #classifyByRules} on any error, so this remains the safety net.
+ * <p><b>Hybrid.</b> When a Sarvam API key is configured, an LLM understands free natural speech
+ * (and mixed languages) and returns a structured intent. On <i>any</i> problem — no key, a
+ * network/timeout error, or an unparseable reply — it falls back to {@link #classifyByRules},
+ * the keyword + numeral classifier that needs no key and always runs. So the kiosk works with
+ * zero configuration and gets smarter when a key is present.
  */
 @Service
 public class IntentService {
+
+    private static final Logger log = LoggerFactory.getLogger(IntentService.class);
+
+    private static final String SYSTEM_PROMPT = """
+            You classify a factory worker's message for a helpdesk kiosk. The worker speaks Hindi,
+            Bengali, or English. Respond with ONLY a JSON object, no prose, no markdown:
+            {"intent": "RAISE_REQUEST" | "CHECK_STATUS", "ticketNumber": <integer or null>, "requestText": <string or null>}
+            - RAISE_REQUEST: the worker asks for something new or states a problem (leave, early
+              exit, salary advance, health, safety, etc.). Set requestText to a concise, cleaned
+              version of their problem in the SAME language they used; ticketNumber null.
+            - CHECK_STATUS: the worker asks about an existing request/ticket. Set ticketNumber to
+              the number if they say one (digits), otherwise null; requestText null.""";
 
     /** Lowercased signals that the worker is asking about an existing request (any language). */
     private static final List<String> STATUS_KEYWORDS = List.of(
@@ -32,12 +56,142 @@ public class IntentService {
 
     private static final Pattern NUMBER = Pattern.compile("\\d+");
 
-    /** Classify {@code text}. {@code languageCode} is accepted for the LLM path (V6-2). */
+    private final RestClient client;
+    private final String apiKey;
+    private final String chatModel;
+    private final String chatPath;
+    private final ObjectMapper mapper;
+
+    public IntentService(
+            @Value("${sarvam.base-url:https://api.sarvam.ai}") String baseUrl,
+            @Value("${sarvam.api-key:}") String apiKey,
+            @Value("${intent.chat-model:sarvam-m}") String chatModel,
+            @Value("${intent.chat-path:/v1/chat/completions}") String chatPath,
+            ObjectMapper mapper) {
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
+        factory.setReadTimeout(Duration.ofSeconds(6)); // keep the kiosk snappy; fall back if slow
+        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.apiKey = apiKey;
+        this.chatModel = chatModel;
+        this.chatPath = chatPath;
+        this.mapper = mapper;
+    }
+
+    /** Classify {@code text}. Tries the LLM (if a key is set), else/on failure uses rules. */
     public IntentResponse classify(String text, String languageCode) {
+        if (text == null || text.isBlank()) {
+            return IntentResponse.unknown();
+        }
+        if (!apiKey.isBlank()) {
+            IntentResponse llm = classifyByLlm(text);
+            if (llm != null) {
+                return llm;
+            }
+        }
         return classifyByRules(text);
     }
 
-    /** The always-available rule-based classifier (keywords + numerals). */
+    // --- LLM path -----------------------------------------------------------------------------
+
+    /** Ask the Sarvam chat model to classify; returns null on any failure (→ caller uses rules). */
+    private IntentResponse classifyByLlm(String text) {
+        try {
+            Map<String, Object> body = Map.of(
+                    "model", chatModel,
+                    "temperature", 0.1,
+                    "messages", List.of(
+                            Map.of("role", "system", "content", SYSTEM_PROMPT),
+                            Map.of("role", "user", "content", text)));
+            @SuppressWarnings("unchecked")
+            Map<String, Object> resp = client.post()
+                    .uri(chatPath)
+                    .header("api-subscription-key", apiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(Map.class);
+            String content = extractContent(resp);
+            if (content == null || content.isBlank()) {
+                return null;
+            }
+            return fromLlmContent(content, text);
+        } catch (Exception e) {
+            log.warn("Sarvam intent LLM failed, falling back to rules: {}", e.toString());
+            return null;
+        }
+    }
+
+    /** Pull {@code choices[0].message.content} out of an OpenAI-style chat response. */
+    private static String extractContent(Map<String, Object> resp) {
+        if (resp == null || !(resp.get("choices") instanceof List<?> choices) || choices.isEmpty()) {
+            return null;
+        }
+        if (!(choices.get(0) instanceof Map<?, ?> choice)
+                || !(choice.get("message") instanceof Map<?, ?> message)) {
+            return null;
+        }
+        Object content = message.get("content");
+        return content == null ? null : content.toString();
+    }
+
+    /**
+     * Parse the model's JSON reply into an {@link IntentResponse}. Tolerant of surrounding prose
+     * or ``` fences. Returns null if it can't be mapped to a known intent (→ caller uses rules).
+     * Package-private for unit testing without a network call.
+     */
+    IntentResponse fromLlmContent(String content, String originalText) {
+        String json = extractJsonObject(content);
+        if (json == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> obj = mapper.readValue(json, Map.class);
+            String intent = String.valueOf(obj.get("intent")).trim().toUpperCase(Locale.ROOT);
+            if (intent.contains("CHECK")) {
+                return IntentResponse.checkStatus(toInt(obj.get("ticketNumber")));
+            }
+            if (intent.contains("RAISE")) {
+                Object rt = obj.get("requestText");
+                String requestText = (rt != null && !rt.toString().isBlank())
+                        ? rt.toString().trim()
+                        : originalText.trim();
+                return IntentResponse.raiseRequest(requestText);
+            }
+            return null;
+        } catch (Exception e) {
+            log.warn("Could not parse intent JSON from LLM: {}", e.toString());
+            return null;
+        }
+    }
+
+    /** The substring from the first '{' to the last '}', or null. */
+    private static String extractJsonObject(String s) {
+        int start = s.indexOf('{');
+        int end = s.lastIndexOf('}');
+        return (start >= 0 && end > start) ? s.substring(start, end + 1) : null;
+    }
+
+    private static Integer toInt(Object o) {
+        if (o instanceof Number n) {
+            return n.intValue();
+        }
+        if (o instanceof String s) {
+            Matcher m = NUMBER.matcher(s);
+            if (m.find()) {
+                try {
+                    return Integer.parseInt(m.group());
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    // --- Rule fallback (always available, no key) ---------------------------------------------
+
+    /** Keyword + numeral classifier. */
     public IntentResponse classifyByRules(String text) {
         if (text == null || text.isBlank()) {
             return IntentResponse.unknown();
