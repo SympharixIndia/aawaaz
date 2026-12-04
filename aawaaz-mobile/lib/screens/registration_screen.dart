@@ -37,7 +37,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   Future<void> _captureFace() async {
     final photo = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const FaceCaptureScreen(title: 'Capture your face')),
+      MaterialPageRoute(
+          builder: (_) => const FaceCaptureScreen(title: "Capture the worker's face")),
     );
     if (photo != null && photo.isNotEmpty) {
       setState(() => _photoBase64 = photo);
@@ -62,8 +63,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         photoBase64: _photoBase64,
       );
       if (!mounted) return;
-      messenger.showSnackBar(SnackBar(
-          content: Text('Registered ${worker.name}. You can now file a request.')));
+      messenger.showSnackBar(
+          SnackBar(content: Text('Worker ${worker.name} registered.')));
       navigator.pop();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -78,7 +79,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Register')),
+      appBar: AppBar(title: const Text('Register worker')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -103,12 +104,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   controller: _name,
                   decoration: const InputDecoration(
                     labelText: 'Name',
-                    helperText: 'Your actual name',
+                    helperText: "The worker's full name",
                     border: OutlineInputBorder(),
                   ),
                   textInputAction: TextInputAction.next,
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Enter your name' : null,
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? "Enter the worker's name"
+                      : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
