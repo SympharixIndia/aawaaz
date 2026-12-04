@@ -68,21 +68,42 @@ class VoiceService {
 
   /// Listens once and resolves with the final recognised text (empty on silence).
   /// Convenience for a linear voice flow (vs the streaming [listen]).
+  /// Listens once and resolves with the final recognised text.
+  ///
+  /// [listenFor] caps the whole turn (generous, so a long query isn't cut).
+  /// [pauseFor] ends the turn after that much trailing silence once the person
+  /// has spoken. [noSpeechTimeout] bails early (returning '') if they never
+  /// start speaking — so silence returns quickly without truncating real speech.
   Future<String> listenOnce({
     required String languageCode,
     Duration listenFor = const Duration(seconds: 20),
-    Duration pauseFor = const Duration(seconds: 4),
+    Duration pauseFor = const Duration(seconds: 3),
+    Duration noSpeechTimeout = const Duration(seconds: 6),
   }) async {
     if (!await initStt()) return '';
-    // Let the just-spoken prompt's audio fully release before opening the mic,
-    // so STT doesn't capture the tail of the TTS (and the switch feels cleaner).
+    // Let the just-spoken prompt's audio fully release before opening the mic.
     await Future.delayed(const Duration(milliseconds: 350));
     final completer = Completer<String>();
     var last = '';
+    Timer? silenceWatch;
+    void finish(String v) {
+      silenceWatch?.cancel();
+      if (!completer.isCompleted) completer.complete(v);
+    }
+
+    // If nothing is recognised within noSpeechTimeout, give up early.
+    silenceWatch = Timer(noSpeechTimeout, () {
+      if (last.isEmpty) {
+        _speech.stop();
+        finish('');
+      }
+    });
+
     await _speech.listen(
       onResult: (r) {
         last = r.recognizedWords;
-        if (r.finalResult && !completer.isCompleted) completer.complete(last);
+        if (last.isNotEmpty) silenceWatch?.cancel(); // speaking → allow full turn
+        if (r.finalResult) finish(last);
       },
       listenOptions: SpeechListenOptions(
         localeId: languageCode,
@@ -92,7 +113,7 @@ class VoiceService {
         cancelOnError: true,
       ),
     );
-    // Guard against a missing final event: resolve with whatever we heard.
+    // Safety net if no final event arrives: resolve with whatever we heard.
     return completer.future.timeout(
       listenFor + const Duration(seconds: 3),
       onTimeout: () {

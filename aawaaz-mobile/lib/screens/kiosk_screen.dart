@@ -42,8 +42,9 @@ const _scanInterval = Duration(milliseconds: 1500);
 const _unknownCooldown = Duration(seconds: 6);
 const _resultLinger = Duration(seconds: 6); // show a result before scanning again
 const _silenceLinger = Duration(milliseconds: 1200); // quick return home on silence
-const _listenFor = Duration(seconds: 5); // how long to wait for the worker to speak
-const _pauseFor = Duration(seconds: 3); // silence after speech that ends a turn
+const _listenFor = Duration(seconds: 20); // max length of a spoken query (generous)
+const _pauseFor = Duration(seconds: 3); // trailing silence that ends a turn
+const _noSpeechTimeout = Duration(seconds: 6); // bail if they never start speaking
 
 class KioskScreen extends StatefulWidget {
   const KioskScreen({super.key});
@@ -364,6 +365,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         languageCode: lang,
         listenFor: _listenFor,
         pauseFor: _pauseFor,
+        noSpeechTimeout: _noSpeechTimeout,
       ))
           .trim();
 
@@ -380,6 +382,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   Future<void> _handleRaise(int token, BackendService backend, UserDto worker,
       Prompts p, String initialText) async {
     var text = initialText;
+    var unclearTries = 0;
     while (_alive(token)) {
       final result = Categorizer.categorize(text);
       setStateIfAlive(token, () {
@@ -393,8 +396,9 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       setStateIfAlive(token, () => _state = _KioskState.listening);
       final answer = await _listen(worker.languageCode);
       if (!_alive(token)) return;
+      final yn = _yesNo(answer);
 
-      if (_isYes(answer)) {
+      if (yn == true) {
         setStateIfAlive(token, () => _state = _KioskState.thinking);
         final req = await backend.createRequest(
           workerId: worker.id,
@@ -413,7 +417,14 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         return;
       }
 
-      // "No" or unclear → ask again, then loop with the fresh utterance.
+      // Unclear (not a clear yes or no) → re-ask the same thing once before
+      // throwing the query away, so a missed "yes" doesn't restart everything.
+      if (yn == null && unclearTries < 1) {
+        unclearTries++;
+        continue;
+      }
+
+      // Explicit "no" (or still unclear) → start over with a fresh query.
       await _voice.speak(p.retry, worker.languageCode);
       if (!_alive(token)) return;
       setStateIfAlive(token, () => _state = _KioskState.listening);
@@ -421,6 +432,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (!_alive(token)) return;
       if (again.isEmpty) return; // silence → reset to home
       text = again;
+      unclearTries = 0;
     }
   }
 
@@ -468,15 +480,24 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   }
 
   /// Minimal yes detector across hi/bn/en (no → anything not clearly yes).
-  bool _isYes(String text) {
-    final t = text.toLowerCase();
+  /// Yes / No / unclear from a spoken answer (hi/bn/en). Null = couldn't tell.
+  bool? _yesNo(String text) {
+    final t = ' ${text.toLowerCase().trim()} ';
     const yes = [
-      'yes', 'yeah', 'yep', 'correct', 'right', 'ok',
-      'haan', 'haa', 'sahi', 'theek', // romanised Hindi
-      'হ্যাঁ', 'হ্যা', 'ঠিক', // Bengali
-      'हाँ', 'हां', 'जी', 'ठीक', // Devanagari
+      'yes', 'yeah', 'yep', 'yup', 'correct', 'right', 'okay', 'ok', 'sure',
+      'haan', 'haa', 'han', 'ji', 'sahi', 'theek', 'thik', 'bilkul', // romanised
+      'হ্যাঁ', 'হ্যা', 'ঠিক', 'সঠিক', // Bengali
+      'हाँ', 'हां', 'हा', 'जी', 'सही', 'ठीक', 'बिल्कुल', // Devanagari
     ];
-    return yes.any(t.contains);
+    const no = [
+      'no', 'nope', 'nah', 'wrong', 'incorrect',
+      'nahi', 'nahin', 'galat', // romanised
+      'না', 'ভুল', // Bengali
+      'नहीं', 'नही', 'ना', 'गलत', // Devanagari
+    ];
+    if (yes.any((w) => t.contains(w))) return true;
+    if (no.any((w) => t.contains(w))) return false;
+    return null;
   }
 
   // --- Manager hand-off (releases the camera for registration's own capture) ----------------
