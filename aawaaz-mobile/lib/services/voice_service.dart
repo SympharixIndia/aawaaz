@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -63,6 +65,39 @@ class VoiceService {
   }
 
   Future<void> stopListening() => _speech.stop();
+
+  /// Listens once and resolves with the final recognised text (empty on silence).
+  /// Convenience for a linear voice flow (vs the streaming [listen]).
+  Future<String> listenOnce({
+    required String languageCode,
+    Duration listenFor = const Duration(seconds: 20),
+    Duration pauseFor = const Duration(seconds: 4),
+  }) async {
+    if (!await initStt()) return '';
+    final completer = Completer<String>();
+    var last = '';
+    await _speech.listen(
+      onResult: (r) {
+        last = r.recognizedWords;
+        if (r.finalResult && !completer.isCompleted) completer.complete(last);
+      },
+      listenOptions: SpeechListenOptions(
+        localeId: languageCode,
+        listenFor: listenFor,
+        pauseFor: pauseFor,
+        partialResults: true,
+        cancelOnError: true,
+      ),
+    );
+    // Guard against a missing final event: resolve with whatever we heard.
+    return completer.future.timeout(
+      listenFor + const Duration(seconds: 3),
+      onTimeout: () {
+        _speech.stop();
+        return last;
+      },
+    );
+  }
 
   void dispose() {
     _tts.stop();

@@ -9,26 +9,35 @@ import '../constants.dart';
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
 import '../l10n/prompts.dart';
+import '../models/api/request_dto.dart';
 import '../models/api/user_dto.dart';
+import '../services/categorizer.dart';
+import '../services/spoken_number.dart';
 import '../services/voice_service.dart';
+import '../ui/formatting.dart';
 import 'manager_login_screen.dart';
 
 /// Always-on worker kiosk (V6). The front camera scans continuously; when a
-/// registered worker appears they are logged in by face (1:N) and greeted by
-/// voice in their own language — no buttons.
+/// registered worker appears they are logged in by face (1:N), greeted by voice
+/// in their own language, and then served entirely by voice — no buttons:
 ///
-/// V6-3 covers the face loop + greeting. The voice intent flow (listen →
-/// classify → raise/status) is inserted at the [_KioskState.session] step in V6-4.
-enum _KioskState { initializing, scanning, greeting, session, unavailable }
+///   greet → listen → classify intent → raise a request (confirm → file → speak
+///   ticket) or check a status (ticket number → look up → speak the reply).
+enum _KioskState {
+  initializing,
+  scanning,
+  unavailable,
+  greeting,
+  listening,
+  thinking,
+  confirming,
+  done,
+  status,
+}
 
-/// How often to attempt an identification while scanning.
 const _scanInterval = Duration(milliseconds: 1500);
-
-/// Quiet period after an unrecognised face so the prompt doesn't repeat each tick.
 const _unknownCooldown = Duration(seconds: 6);
-
-/// How long the (placeholder) session stays up before resetting to scanning.
-const _sessionTimeout = Duration(seconds: 8);
+const _resultLinger = Duration(seconds: 6); // show a result before scanning again
 
 class KioskScreen extends StatefulWidget {
   const KioskScreen({super.key});
@@ -42,13 +51,21 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
 
   CameraController? _controller;
   Timer? _scanTimer;
-  Timer? _sessionTimer;
+  Timer? _resetTimer;
 
   _KioskState _state = _KioskState.initializing;
   bool _busy = false; // an identify attempt is in flight
   bool _paused = false; // camera handed to the manager flow
   DateTime _nextAllowed = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Bumped whenever a session should be abandoned (reset, teardown, manager).
+  int _sessionToken = 0;
+
   UserDto? _worker;
+  String _understood = '';
+  CategorizationResult? _category;
+  int? _ticketNo;
+  RequestDto? _statusReq;
 
   @override
   void initState() {
@@ -61,7 +78,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _scanTimer?.cancel();
-    _sessionTimer?.cancel();
+    _resetTimer?.cancel();
     _voice.dispose();
     _controller?.dispose();
     super.dispose();
@@ -69,7 +86,6 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Release the camera when backgrounded; re-acquire when resumed.
     if (state == AppLifecycleState.inactive) {
       _teardownCamera();
     } else if (state == AppLifecycleState.resumed && !_paused) {
@@ -105,9 +121,10 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _teardownCamera() async {
+    _sessionToken++;
     _scanTimer?.cancel();
     _scanTimer = null;
-    _sessionTimer?.cancel();
+    _resetTimer?.cancel();
     await _voice.stopSpeaking();
     final controller = _controller;
     _controller = null;
@@ -118,9 +135,15 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   // --- Scanning loop ------------------------------------------------------------------------
 
   void _startScanning() {
+    _sessionToken++;
+    _resetTimer?.cancel();
     setState(() {
       _state = _KioskState.scanning;
       _worker = null;
+      _understood = '';
+      _category = null;
+      _ticketNo = null;
+      _statusReq = null;
     });
     _scanTimer ??= Timer.periodic(_scanInterval, (_) => _tick());
   }
@@ -142,42 +165,178 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       final bytes = await shot.readAsBytes();
       final user = await backend.faceLogin(base64Encode(bytes));
       if (!mounted) return;
-      await _onMatched(user);
+      _runSession(user); // fire-and-forget; guarded by a session token
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.statusCode == 401) {
-        // A face was read but matched no one — prompt once, then cool down.
         _nextAllowed = DateTime.now().add(_unknownCooldown);
         await _voice.speak(
-          Prompts.forLanguage('en-IN').registerWithManager,
-          'en-IN',
-        );
+            Prompts.forLanguage('en-IN').registerWithManager, 'en-IN');
       }
-      // 400 (no clear face), 503 (service down), 0 (network) → keep scanning quietly.
+      // 400 (no clear face), 503, network → keep scanning quietly.
     } catch (_) {
-      // Transient camera/encode error — ignore and keep scanning.
+      // Transient camera/encode error — ignore.
     } finally {
       _busy = false;
     }
   }
 
-  // --- Matched worker -----------------------------------------------------------------------
+  // --- The voice session --------------------------------------------------------------------
 
-  Future<void> _onMatched(UserDto user) async {
-    _sessionTimer?.cancel();
+  bool _alive(int token) => mounted && !_paused && token == _sessionToken;
+
+  Future<void> _runSession(UserDto worker) async {
+    final token = ++_sessionToken;
+    final lang = worker.languageCode;
+    final p = Prompts.forLanguage(lang);
+    final backend = context.read<BackendService>(); // captured before any await
     setState(() {
-      _worker = user;
+      _worker = worker;
       _state = _KioskState.greeting;
     });
-    final p = Prompts.forLanguage(user.languageCode);
-    await _voice.speak('Namaste ${user.name}. ${p.ask}', user.languageCode);
-    if (!mounted || _state != _KioskState.greeting) return;
-    // V6-4 inserts listen → classify → raise/status here. For now, show a brief
-    // session and reset to scanning for the next person.
-    setState(() => _state = _KioskState.session);
-    _sessionTimer = Timer(_sessionTimeout, () {
-      if (mounted) _startScanning();
+    try {
+      await _voice.speak('Namaste ${worker.name}. ${p.ask}', lang);
+      if (!_alive(token)) return;
+
+      setStateIfAlive(token, () => _state = _KioskState.listening);
+      final said = (await _voice.listenOnce(languageCode: lang)).trim();
+      if (!_alive(token)) return;
+      if (said.isEmpty) {
+        await _voice.speak(p.noInput, lang);
+        return;
+      }
+
+      setStateIfAlive(token, () => _state = _KioskState.thinking);
+      final intent = await _classify(backend, said, lang);
+      if (!_alive(token)) return;
+
+      if (intent.intent == 'CHECK_STATUS') {
+        await _handleStatus(token, backend, worker, p, intent.ticketNumber);
+      } else {
+        final text = (intent.requestText != null && intent.requestText!.trim().isNotEmpty)
+            ? intent.requestText!.trim()
+            : said;
+        await _handleRaise(token, backend, worker, p, text);
+      }
+    } catch (_) {
+      // Network/STT hiccup — fall through to reset.
+    } finally {
+      if (_alive(token)) _scheduleReset();
+    }
+  }
+
+  /// Classify via the backend; on any failure treat it as a new request.
+  Future<({String intent, int? ticketNumber, String? requestText})> _classify(
+      BackendService backend, String text, String lang) async {
+    try {
+      return await backend.classifyIntent(text, lang);
+    } catch (_) {
+      return (intent: 'RAISE_REQUEST', ticketNumber: null, requestText: text);
+    }
+  }
+
+  Future<void> _handleRaise(int token, BackendService backend, UserDto worker,
+      Prompts p, String initialText) async {
+    var text = initialText;
+    while (_alive(token)) {
+      final result = Categorizer.categorize(text);
+      setStateIfAlive(token, () {
+        _understood = text;
+        _category = result;
+        _state = _KioskState.confirming;
+      });
+      await _voice.speak(p.confirm(text), worker.languageCode);
+      if (!_alive(token)) return;
+
+      setStateIfAlive(token, () => _state = _KioskState.listening);
+      final answer = await _voice.listenOnce(languageCode: worker.languageCode);
+      if (!_alive(token)) return;
+
+      if (_isYes(answer)) {
+        setStateIfAlive(token, () => _state = _KioskState.thinking);
+        final req = await backend.createRequest(
+          workerId: worker.id,
+          originalText: text,
+          originalLanguage: worker.languageCode,
+          categoryKey: result.categoryKey,
+          urgency: result.urgency,
+        );
+        if (!_alive(token)) return;
+        setStateIfAlive(token, () {
+          _ticketNo = req.id;
+          _state = _KioskState.done;
+        });
+        await _voice.speak(p.acknowledge(req.id), worker.languageCode);
+        return;
+      }
+
+      // "No" or unclear → ask again, then loop with the fresh utterance.
+      await _voice.speak(p.retry, worker.languageCode);
+      if (!_alive(token)) return;
+      setStateIfAlive(token, () => _state = _KioskState.listening);
+      final again = (await _voice.listenOnce(languageCode: worker.languageCode)).trim();
+      if (!_alive(token)) return;
+      if (again.isEmpty) {
+        await _voice.speak(p.noInput, worker.languageCode);
+        return;
+      }
+      text = again;
+    }
+  }
+
+  Future<void> _handleStatus(int token, BackendService backend, UserDto worker,
+      Prompts p, int? ticketNumber) async {
+    var id = ticketNumber;
+    if (id == null) {
+      setStateIfAlive(token, () => _state = _KioskState.listening);
+      await _voice.speak(p.ticketPrompt, worker.languageCode);
+      if (!_alive(token)) return;
+      final said = await _voice.listenOnce(languageCode: worker.languageCode);
+      if (!_alive(token)) return;
+      id = parseSpokenTicket(said);
+    }
+    if (id == null) {
+      await _voice.speak(p.noInput, worker.languageCode);
+      return;
+    }
+    setStateIfAlive(token, () => _state = _KioskState.thinking);
+    try {
+      final req = await backend.requestByTicket(id);
+      if (!_alive(token)) return;
+      setStateIfAlive(token, () {
+        _statusReq = req;
+        _ticketNo = req.id;
+        _state = _KioskState.status;
+      });
+      await _voice.speak(p.statusSpeech(req.workerReply), worker.languageCode);
+    } on ApiException catch (e) {
+      if (!_alive(token)) return;
+      await _voice.speak(
+          e.statusCode == 404 ? p.noSuchTicket : p.noInput, worker.languageCode);
+    }
+  }
+
+  void _scheduleReset() {
+    _resetTimer?.cancel();
+    _resetTimer = Timer(_resultLinger, () {
+      if (mounted && !_paused) _startScanning();
     });
+  }
+
+  void setStateIfAlive(int token, VoidCallback fn) {
+    if (_alive(token)) setState(fn);
+  }
+
+  /// Minimal yes detector across hi/bn/en (no → anything not clearly yes).
+  bool _isYes(String text) {
+    final t = text.toLowerCase();
+    const yes = [
+      'yes', 'yeah', 'yep', 'correct', 'right', 'ok',
+      'haan', 'haa', 'sahi', 'theek', // romanised Hindi
+      'হ্যাঁ', 'হ্যা', 'ঠিক', // Bengali
+      'हाँ', 'हां', 'जी', 'ठीक', // Devanagari
+    ];
+    return yes.any(t.contains);
   }
 
   // --- Manager hand-off (releases the camera for registration's own capture) ----------------
@@ -219,6 +378,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
 
   Widget _body() {
     final theme = Theme.of(context);
+    final p = Prompts.forLanguage(_worker?.languageCode ?? 'en-IN');
     switch (_state) {
       case _KioskState.unavailable:
         return Padding(
@@ -231,32 +391,85 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         );
       case _KioskState.initializing:
         return const CircularProgressIndicator();
-      case _KioskState.greeting:
-      case _KioskState.session:
-        final name = _worker?.name ?? '';
-        final p = Prompts.forLanguage(_worker?.languageCode ?? 'en-IN');
-        return Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.verified_user, size: 96, color: theme.colorScheme.primary),
-              const SizedBox(height: 24),
-              Text('Namaste, $name',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.displaySmall
-                      ?.copyWith(fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              Text(p.ask,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleLarge
-                      ?.copyWith(color: theme.colorScheme.outline)),
-            ],
-          ),
-        );
       case _KioskState.scanning:
         return _scanningView(theme);
+      case _KioskState.greeting:
+        return _centered(theme, Icons.verified_user,
+            'Namaste, ${_worker?.name ?? ''}', p.ask);
+      case _KioskState.listening:
+        return _centered(theme, Icons.graphic_eq, 'Listening…', null,
+            spin: false);
+      case _KioskState.thinking:
+        return const CircularProgressIndicator();
+      case _KioskState.confirming:
+        return _confirmingView(theme, p);
+      case _KioskState.done:
+        return _centered(theme, Icons.check_circle, 'Ticket #$_ticketNo',
+            'Request filed');
+      case _KioskState.status:
+        final reply = _statusReq?.workerReply;
+        return _centered(
+          theme,
+          Icons.fact_check,
+          'Ticket #$_ticketNo',
+          (reply != null && reply.trim().isNotEmpty) ? reply : p.pending,
+        );
     }
+  }
+
+  Widget _centered(ThemeData theme, IconData icon, String title, String? subtitle,
+      {bool spin = false}) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 96, color: theme.colorScheme.primary),
+          const SizedBox(height: 24),
+          Text(title,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.displaySmall
+                  ?.copyWith(fontWeight: FontWeight.bold)),
+          if (subtitle != null) ...[
+            const SizedBox(height: 16),
+            Text(subtitle,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge
+                    ?.copyWith(color: theme.colorScheme.outline)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _confirmingView(ThemeData theme, Prompts p) {
+    final category = _category;
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.help_outline, size: 96, color: theme.colorScheme.primary),
+          const SizedBox(height: 24),
+          Text('"$_understood"',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.bold)),
+          if (category != null) ...[
+            const SizedBox(height: 16),
+            Chip(
+              avatar: Icon(categoryIcon(category.categoryKey), size: 18),
+              label: Text(categoryLabel(category.categoryKey)),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Text(p.confirmSuffix,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(color: theme.colorScheme.outline)),
+        ],
+      ),
+    );
   }
 
   Widget _scanningView(ThemeData theme) {

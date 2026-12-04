@@ -12,6 +12,7 @@ class Prompts {
   final String pending; // "Your request is still pending"
   final String ticketPrompt; // "Please tell me your ticket number"
   final String registerWithManager; // spoken when a face isn't recognised (kiosk)
+  final String noSuchTicket; // spoken when a ticket number isn't found
 
   const Prompts({
     required this.ask,
@@ -26,6 +27,7 @@ class Prompts {
     required this.pending,
     required this.ticketPrompt,
     required this.registerWithManager,
+    required this.noSuchTicket,
   });
 
   String confirm(String transcript) => '$confirmPrefix "$transcript". $confirmSuffix';
@@ -52,6 +54,7 @@ class Prompts {
       ticketPrompt: 'Please tell me your ticket number.',
       registerWithManager:
           'Sorry, I could not recognise you. Please ask your manager to register you.',
+      noSuchTicket: 'I could not find a request with that number.',
     ),
     'hi-IN': Prompts(
       ask: 'कृपया बताइए आपको क्या चाहिए।',
@@ -67,6 +70,7 @@ class Prompts {
       ticketPrompt: 'कृपया अपना टिकट नंबर बताइए।',
       registerWithManager:
           'माफ़ कीजिए, मैं आपको पहचान नहीं पाया। कृपया अपने प्रबंधक से पंजीकरण करवाएँ।',
+      noSuchTicket: 'मुझे उस नंबर से कोई अनुरोध नहीं मिला।',
     ),
     'bn-IN': Prompts(
       ask: 'অনুগ্রহ করে বলুন আপনার কী প্রয়োজন।',
@@ -82,6 +86,7 @@ class Prompts {
       ticketPrompt: 'অনুগ্রহ করে আপনার টিকিট নম্বর বলুন।',
       registerWithManager:
           'দুঃখিত, আমি আপনাকে চিনতে পারিনি। অনুগ্রহ করে আপনার ম্যানেজারকে দিয়ে নিবন্ধন করান।',
+      noSuchTicket: 'আমি সেই নম্বরের কোনো অনুরোধ খুঁজে পাইনি।',
     ),
   };
 

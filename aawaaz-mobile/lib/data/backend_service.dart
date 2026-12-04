@@ -47,6 +47,24 @@ class BackendService {
     return UserDto.fromJson(json as Map<String, dynamic>);
   }
 
+  /// Classifies a worker's spoken utterance (hybrid LLM/rules on the backend).
+  /// Returns the intent plus any extracted ticket number / cleaned problem text.
+  Future<({String intent, int? ticketNumber, String? requestText})> classifyIntent(
+    String text,
+    String languageCode,
+  ) async {
+    final json = await _api.post('/api/intent', {
+      'text': text,
+      'languageCode': languageCode,
+    });
+    final m = json as Map<String, dynamic>;
+    return (
+      intent: (m['intent'] ?? 'UNKNOWN').toString(),
+      ticketNumber: (m['ticketNumber'] as num?)?.toInt(),
+      requestText: m['requestText'] as String?,
+    );
+  }
+
   /// Files a request. Returns the created request (its `id` is the ticket number).
   Future<RequestDto> createRequest({
     required int workerId,
