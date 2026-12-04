@@ -126,6 +126,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     _scanTimer = null;
     _resetTimer?.cancel();
     await _voice.stopSpeaking();
+    await _voice.stopListening();
     final controller = _controller;
     _controller = null;
     await controller?.dispose();
@@ -148,9 +149,12 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     _scanTimer ??= Timer.periodic(_scanInterval, (_) => _tick());
   }
 
+  /// True only when the kiosk is actively scanning (not paused / in a session).
+  bool _scanningNow() =>
+      mounted && !_paused && _state == _KioskState.scanning;
+
   Future<void> _tick() async {
-    if (!mounted || _busy || _paused) return;
-    if (_state != _KioskState.scanning) return;
+    if (!_scanningNow() || _busy) return;
     if (DateTime.now().isBefore(_nextAllowed)) return;
     await _attemptIdentify();
   }
@@ -164,10 +168,12 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       final shot = await controller.takePicture();
       final bytes = await shot.readAsBytes();
       final user = await backend.faceLogin(base64Encode(bytes));
-      if (!mounted) return;
+      // Bail if we left scanning while this attempt was in flight (e.g. the
+      // manager flow opened) — otherwise it would greet/speak in the background.
+      if (!_scanningNow()) return;
       _runSession(user); // fire-and-forget; guarded by a session token
     } on ApiException catch (e) {
-      if (!mounted) return;
+      if (!_scanningNow()) return;
       if (e.statusCode == 401) {
         _nextAllowed = DateTime.now().add(_unknownCooldown);
         await _voice.speak(
@@ -186,6 +192,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   bool _alive(int token) => mounted && !_paused && token == _sessionToken;
 
   Future<void> _runSession(UserDto worker) async {
+    if (_paused || !mounted) return;
     final token = ++_sessionToken;
     final lang = worker.languageCode;
     final p = Prompts.forLanguage(lang);
@@ -499,32 +506,41 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
 
   Widget _scanningView(ThemeData theme) {
     final controller = _controller;
+    // A large oval "put your face here" guide with the live preview inside.
+    final size = MediaQuery.of(context).size;
+    final ovalW = (size.width * 0.7).clamp(220.0, 340.0);
+    final ovalH = ovalW * 1.25;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Text(AppConstants.appName,
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 24),
+        const SizedBox(height: 28),
         if (controller != null && controller.value.isInitialized)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              width: 220,
-              height: 280,
+          Container(
+            width: ovalW,
+            height: ovalH,
+            decoration: BoxDecoration(
+              shape: BoxShape.rectangle,
+              borderRadius: BorderRadius.all(Radius.elliptical(ovalW / 2, ovalH / 2)),
+              border: Border.all(color: theme.colorScheme.primary, width: 4),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.all(Radius.elliptical(ovalW / 2, ovalH / 2)),
               child: FittedBox(
                 fit: BoxFit.cover,
                 child: SizedBox(
-                  width: controller.value.previewSize?.height ?? 220,
-                  height: controller.value.previewSize?.width ?? 280,
+                  width: controller.value.previewSize?.height ?? ovalW,
+                  height: controller.value.previewSize?.width ?? ovalH,
                   child: CameraPreview(controller),
                 ),
               ),
             ),
           ),
-        const SizedBox(height: 24),
-        Text('Look at the camera',
-            style: theme.textTheme.titleMedium
+        const SizedBox(height: 28),
+        Text('Look here to begin',
+            style: theme.textTheme.titleLarge
                 ?.copyWith(color: theme.colorScheme.outline)),
       ],
     );

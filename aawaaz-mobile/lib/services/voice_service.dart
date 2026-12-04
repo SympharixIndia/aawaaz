@@ -74,6 +74,9 @@ class VoiceService {
     Duration pauseFor = const Duration(seconds: 4),
   }) async {
     if (!await initStt()) return '';
+    // Let the just-spoken prompt's audio fully release before opening the mic,
+    // so STT doesn't capture the tail of the TTS (and the switch feels cleaner).
+    await Future.delayed(const Duration(milliseconds: 350));
     final completer = Completer<String>();
     var last = '';
     await _speech.listen(
