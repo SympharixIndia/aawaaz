@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
 import '../constants.dart';
@@ -67,10 +70,19 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   int? _ticketNo;
   RequestDto? _statusReq;
 
+  // Live face-presence detection (engage when a face appears).
+  FaceDetector? _faceDetector;
+  bool _streaming = false; // camera image stream running
+  bool _detecting = false; // an ML Kit detect call is in flight
+  DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _faceDetector = FaceDetector(
+      options: FaceDetectorOptions(performanceMode: FaceDetectorMode.fast),
+    );
     _initCamera();
   }
 
@@ -80,6 +92,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     _scanTimer?.cancel();
     _resetTimer?.cancel();
     _voice.dispose();
+    _faceDetector?.close();
     _controller?.dispose();
     super.dispose();
   }
@@ -106,6 +119,8 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         front,
         ResolutionPreset.medium,
         enableAudio: false,
+        imageFormatGroup:
+            Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
       );
       await controller.initialize();
       if (!mounted) {
@@ -127,6 +142,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     _resetTimer?.cancel();
     await _voice.stopSpeaking();
     await _voice.stopListening();
+    await _stopStream();
     final controller = _controller;
     _controller = null;
     await controller?.dispose();
@@ -146,45 +162,135 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       _ticketNo = null;
       _statusReq = null;
     });
-    _scanTimer ??= Timer.periodic(_scanInterval, (_) => _tick());
+    _beginScanInput();
   }
 
   /// True only when the kiosk is actively scanning (not paused / in a session).
-  bool _scanningNow() =>
-      mounted && !_paused && _state == _KioskState.scanning;
+  bool _scanningNow() => mounted && !_paused && _state == _KioskState.scanning;
 
-  Future<void> _tick() async {
-    if (!_scanningNow() || _busy) return;
-    if (DateTime.now().isBefore(_nextAllowed)) return;
-    await _attemptIdentify();
+  /// Start live presence detection via the camera image stream. Falls back to
+  /// periodic capture if the stream can't start (e.g. unsupported device).
+  Future<void> _beginScanInput() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized || _streaming) return;
+    try {
+      await controller.startImageStream(_onFrame);
+      _streaming = true;
+    } catch (_) {
+      _streaming = false;
+      _scanTimer ??= Timer.periodic(_scanInterval, (_) => _fallbackTick());
+    }
   }
 
-  Future<void> _attemptIdentify() async {
+  Future<void> _stopStream() async {
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
-    final backend = context.read<BackendService>();
-    _busy = true;
+    if (_streaming && controller != null) {
+      try {
+        await controller.stopImageStream();
+      } catch (_) {}
+    }
+    _streaming = false;
+  }
+
+  /// Each camera frame (throttled): if a face is present, engage.
+  Future<void> _onFrame(CameraImage image) async {
+    if (!_scanningNow() || _busy || _detecting) return;
+    if (DateTime.now().isBefore(_nextAllowed)) return;
+    final now = DateTime.now();
+    if (now.difference(_lastDetect) < const Duration(milliseconds: 300)) return;
+    _lastDetect = now;
+    final detector = _faceDetector;
+    final controller = _controller;
+    if (detector == null || controller == null) return;
+    final input = _toInputImage(image, controller);
+    if (input == null) return;
+    _detecting = true;
     try {
-      final shot = await controller.takePicture();
-      final bytes = await shot.readAsBytes();
-      final user = await backend.faceLogin(base64Encode(bytes));
-      // Bail if we left scanning while this attempt was in flight (e.g. the
-      // manager flow opened) — otherwise it would greet/speak in the background.
-      if (!_scanningNow()) return;
-      _runSession(user); // fire-and-forget; guarded by a session token
-    } on ApiException catch (e) {
-      if (!_scanningNow()) return;
-      if (e.statusCode == 401) {
-        _nextAllowed = DateTime.now().add(_unknownCooldown);
-        await _voice.speak(
-            Prompts.forLanguage('en-IN').registerWithManager, 'en-IN');
+      final faces = await detector.processImage(input);
+      if (faces.isNotEmpty && _scanningNow() && !_busy) {
+        await _engage();
       }
-      // 400 (no clear face), 503, network → keep scanning quietly.
     } catch (_) {
-      // Transient camera/encode error — ignore.
+      // Ignore a bad frame.
+    } finally {
+      _detecting = false;
+    }
+  }
+
+  /// Fallback trigger when the image stream is unavailable.
+  Future<void> _fallbackTick() async {
+    if (_streaming || !_scanningNow() || _busy) return;
+    if (DateTime.now().isBefore(_nextAllowed)) return;
+    await _engage();
+  }
+
+  /// A face is present → stop the stream, capture one frame, and identify.
+  Future<void> _engage() async {
+    if (_busy || !_scanningNow()) return;
+    _busy = true;
+    final backend = context.read<BackendService>(); // before any await
+    try {
+      await _stopStream(); // can't takePicture while streaming
+      final controller = _controller;
+      if (controller == null || !controller.value.isInitialized) return;
+      try {
+        final shot = await controller.takePicture();
+        final bytes = await shot.readAsBytes();
+        final user = await backend.faceLogin(base64Encode(bytes));
+        if (!_scanningNow()) return; // manager opened mid-flight, etc.
+        _runSession(user); // session takes over; stream resumes on reset
+        return;
+      } on ApiException catch (e) {
+        if (e.statusCode == 401 && _scanningNow()) {
+          _nextAllowed = DateTime.now().add(_unknownCooldown);
+          await _voice.speak(
+              Prompts.forLanguage('en-IN').registerWithManager, 'en-IN');
+        }
+        // 400/503/network → not matched; fall through to resume scanning.
+      } catch (_) {
+        // Transient camera/encode error — resume scanning.
+      }
+      if (_scanningNow()) await _beginScanInput();
     } finally {
       _busy = false;
     }
+  }
+
+  static const _orientations = {
+    DeviceOrientation.portraitUp: 0,
+    DeviceOrientation.landscapeLeft: 90,
+    DeviceOrientation.portraitDown: 180,
+    DeviceOrientation.landscapeRight: 270,
+  };
+
+  /// Convert a camera frame to an ML Kit [InputImage] (handles rotation/format).
+  InputImage? _toInputImage(CameraImage image, CameraController controller) {
+    final camera = controller.description;
+    final sensorOrientation = camera.sensorOrientation;
+    InputImageRotation? rotation;
+    if (Platform.isIOS) {
+      rotation = InputImageRotationValue.fromRawValue(sensorOrientation);
+    } else {
+      final deviceRotation = _orientations[controller.value.deviceOrientation] ?? 0;
+      final compensation = camera.lensDirection == CameraLensDirection.front
+          ? (sensorOrientation + deviceRotation) % 360
+          : (sensorOrientation - deviceRotation + 360) % 360;
+      rotation = InputImageRotationValue.fromRawValue(compensation);
+    }
+    if (rotation == null) return null;
+
+    final format = InputImageFormatValue.fromRawValue(image.format.raw);
+    if (format == null || image.planes.isEmpty) return null;
+    final plane = image.planes.first;
+    return InputImage.fromBytes(
+      bytes: plane.bytes,
+      metadata: InputImageMetadata(
+        size: Size(image.width.toDouble(), image.height.toDouble()),
+        rotation: rotation,
+        format: format,
+        bytesPerRow: plane.bytesPerRow,
+      ),
+    );
   }
 
   // --- The voice session --------------------------------------------------------------------
