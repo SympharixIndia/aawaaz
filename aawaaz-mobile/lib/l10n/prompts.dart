@@ -11,6 +11,7 @@ class Prompts {
   final String tapToSpeak;
   final String pending; // "Your request is still pending"
   final String ticketPrompt; // "Please tell me your ticket number"
+  final String registerWithManager; // spoken when a face isn't recognised (kiosk)
 
   const Prompts({
     required this.ask,
@@ -24,6 +25,7 @@ class Prompts {
     required this.tapToSpeak,
     required this.pending,
     required this.ticketPrompt,
+    required this.registerWithManager,
   });
 
   String confirm(String transcript) => '$confirmPrefix "$transcript". $confirmSuffix';
@@ -48,6 +50,8 @@ class Prompts {
       tapToSpeak: 'Tap to speak',
       pending: 'Your request is still pending.',
       ticketPrompt: 'Please tell me your ticket number.',
+      registerWithManager:
+          'Sorry, I could not recognise you. Please ask your manager to register you.',
     ),
     'hi-IN': Prompts(
       ask: 'कृपया बताइए आपको क्या चाहिए।',
@@ -61,6 +65,8 @@ class Prompts {
       tapToSpeak: 'बोलने के लिए दबाएँ',
       pending: 'आपका अनुरोध अभी लंबित है।',
       ticketPrompt: 'कृपया अपना टिकट नंबर बताइए।',
+      registerWithManager:
+          'माफ़ कीजिए, मैं आपको पहचान नहीं पाया। कृपया अपने प्रबंधक से पंजीकरण करवाएँ।',
     ),
     'bn-IN': Prompts(
       ask: 'অনুগ্রহ করে বলুন আপনার কী প্রয়োজন।',
@@ -74,6 +80,8 @@ class Prompts {
       tapToSpeak: 'বলতে চাপ দিন',
       pending: 'আপনার অনুরোধ এখনও মুলতুবি রয়েছে।',
       ticketPrompt: 'অনুগ্রহ করে আপনার টিকিট নম্বর বলুন।',
+      registerWithManager:
+          'দুঃখিত, আমি আপনাকে চিনতে পারিনি। অনুগ্রহ করে আপনার ম্যানেজারকে দিয়ে নিবন্ধন করান।',
     ),
   };
 
