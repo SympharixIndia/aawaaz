@@ -199,16 +199,27 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      final said = (await _voice.listenOnce(languageCode: lang)).trim();
+      var said = await _listenOrRetry(token, lang, p);
       if (!_alive(token)) return;
-      if (said.isEmpty) {
-        await _voice.speak(p.noInput, lang);
-        return;
-      }
+      if (said.isEmpty) return; // noInput already spoken inside the helper
 
       setStateIfAlive(token, () => _state = _KioskState.thinking);
-      final intent = await _classify(backend, said, lang);
+      var intent = await _classify(backend, said, lang);
       if (!_alive(token)) return;
+
+      // Unclear → ask once what they want, re-listen, and re-classify.
+      if (intent.intent == 'UNKNOWN') {
+        await _voice.speak(p.clarify, lang);
+        if (!_alive(token)) return;
+        setStateIfAlive(token, () => _state = _KioskState.listening);
+        final retry = await _listenOrRetry(token, lang, p);
+        if (!_alive(token)) return;
+        if (retry.isEmpty) return;
+        said = retry;
+        setStateIfAlive(token, () => _state = _KioskState.thinking);
+        intent = await _classify(backend, said, lang);
+        if (!_alive(token)) return;
+      }
 
       if (intent.intent == 'CHECK_STATUS') {
         await _handleStatus(token, backend, worker, p, intent.ticketNumber);
@@ -223,6 +234,18 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     } finally {
       if (_alive(token)) _scheduleReset();
     }
+  }
+
+  /// Listen once; on silence, re-prompt and listen a second time. May return ''.
+  Future<String> _listenOrRetry(int token, String lang, Prompts p) async {
+    var said = (await _voice.listenOnce(languageCode: lang)).trim();
+    if (said.isEmpty && _alive(token)) {
+      await _voice.speak(p.noInput, lang);
+      if (!_alive(token)) return '';
+      setStateIfAlive(token, () => _state = _KioskState.listening);
+      said = (await _voice.listenOnce(languageCode: lang)).trim();
+    }
+    return said;
   }
 
   /// Classify via the backend; on any failure treat it as a new request.
@@ -267,6 +290,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
           _state = _KioskState.done;
         });
         await _voice.speak(p.acknowledge(req.id), worker.languageCode);
+        if (_alive(token)) await _voice.speak(p.closing, worker.languageCode);
         return;
       }
 
@@ -309,6 +333,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         _state = _KioskState.status;
       });
       await _voice.speak(p.statusSpeech(req.workerReply), worker.languageCode);
+      if (_alive(token)) await _voice.speak(p.closing, worker.languageCode);
     } on ApiException catch (e) {
       if (!_alive(token)) return;
       await _voice.speak(

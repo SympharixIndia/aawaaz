@@ -13,6 +13,8 @@ class Prompts {
   final String ticketPrompt; // "Please tell me your ticket number"
   final String registerWithManager; // spoken when a face isn't recognised (kiosk)
   final String noSuchTicket; // spoken when a ticket number isn't found
+  final String clarify; // re-prompt when the intent is unclear (kiosk)
+  final String closing; // spoken as the kiosk finishes with a worker
 
   const Prompts({
     required this.ask,
@@ -28,6 +30,8 @@ class Prompts {
     required this.ticketPrompt,
     required this.registerWithManager,
     required this.noSuchTicket,
+    required this.clarify,
+    required this.closing,
   });
 
   String confirm(String transcript) => '$confirmPrefix "$transcript". $confirmSuffix';
@@ -55,6 +59,9 @@ class Prompts {
       registerWithManager:
           'Sorry, I could not recognise you. Please ask your manager to register you.',
       noSuchTicket: 'I could not find a request with that number.',
+      clarify:
+          'Would you like to raise a new request, or check an existing one?',
+      closing: 'Have a good day.',
     ),
     'hi-IN': Prompts(
       ask: 'कृपया बताइए आपको क्या चाहिए।',
@@ -71,6 +78,9 @@ class Prompts {
       registerWithManager:
           'माफ़ कीजिए, मैं आपको पहचान नहीं पाया। कृपया अपने प्रबंधक से पंजीकरण करवाएँ।',
       noSuchTicket: 'मुझे उस नंबर से कोई अनुरोध नहीं मिला।',
+      clarify:
+          'क्या आप नया अनुरोध दर्ज करना चाहते हैं, या किसी अनुरोध की स्थिति जाननी है?',
+      closing: 'आपका दिन शुभ हो।',
     ),
     'bn-IN': Prompts(
       ask: 'অনুগ্রহ করে বলুন আপনার কী প্রয়োজন।',
@@ -87,6 +97,9 @@ class Prompts {
       registerWithManager:
           'দুঃখিত, আমি আপনাকে চিনতে পারিনি। অনুগ্রহ করে আপনার ম্যানেজারকে দিয়ে নিবন্ধন করান।',
       noSuchTicket: 'আমি সেই নম্বরের কোনো অনুরোধ খুঁজে পাইনি।',
+      clarify:
+          'আপনি কি নতুন অনুরোধ জানাতে চান, নাকি কোনো অনুরোধের অবস্থা জানতে চান?',
+      closing: 'আপনার দিন শুভ হোক।',
     ),
   };
 
