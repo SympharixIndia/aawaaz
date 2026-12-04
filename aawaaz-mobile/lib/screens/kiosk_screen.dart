@@ -41,6 +41,9 @@ enum _KioskState {
 const _scanInterval = Duration(milliseconds: 1500);
 const _unknownCooldown = Duration(seconds: 6);
 const _resultLinger = Duration(seconds: 6); // show a result before scanning again
+const _silenceLinger = Duration(milliseconds: 1200); // quick return home on silence
+const _listenFor = Duration(seconds: 5); // how long to wait for the worker to speak
+const _pauseFor = Duration(seconds: 3); // silence after speech that ends a turn
 
 class KioskScreen extends StatefulWidget {
   const KioskScreen({super.key});
@@ -312,9 +315,9 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      var said = await _listenOrRetry(token, lang, p);
+      var said = await _listen(lang);
       if (!_alive(token)) return;
-      if (said.isEmpty) return; // noInput already spoken inside the helper
+      if (said.isEmpty) return; // silence → finally resets to home
 
       setStateIfAlive(token, () => _state = _KioskState.thinking);
       var intent = await _classify(backend, said, lang);
@@ -325,7 +328,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         await _voice.speak(p.clarify, lang);
         if (!_alive(token)) return;
         setStateIfAlive(token, () => _state = _KioskState.listening);
-        final retry = await _listenOrRetry(token, lang, p);
+        final retry = await _listen(lang);
         if (!_alive(token)) return;
         if (retry.isEmpty) return;
         said = retry;
@@ -345,21 +348,24 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     } catch (_) {
       // Network/STT hiccup — fall through to reset.
     } finally {
-      if (_alive(token)) _scheduleReset();
+      if (_alive(token)) {
+        // Linger on a result so it can be seen/heard; return home fast on silence.
+        final showed =
+            _state == _KioskState.done || _state == _KioskState.status;
+        _scheduleReset(showed ? _resultLinger : _silenceLinger);
+      }
     }
   }
 
-  /// Listen once; on silence, re-prompt and listen a second time. May return ''.
-  Future<String> _listenOrRetry(int token, String lang, Prompts p) async {
-    var said = (await _voice.listenOnce(languageCode: lang)).trim();
-    if (said.isEmpty && _alive(token)) {
-      await _voice.speak(p.noInput, lang);
-      if (!_alive(token)) return '';
-      setStateIfAlive(token, () => _state = _KioskState.listening);
-      said = (await _voice.listenOnce(languageCode: lang)).trim();
-    }
-    return said;
-  }
+  /// A single short listen. The kiosk is hands-free, so on silence we just
+  /// return '' and let the caller quietly reset — no "tap the mic" prompt.
+  Future<String> _listen(String lang) async =>
+      (await _voice.listenOnce(
+        languageCode: lang,
+        listenFor: _listenFor,
+        pauseFor: _pauseFor,
+      ))
+          .trim();
 
   /// Classify via the backend; on any failure treat it as a new request.
   Future<({String intent, int? ticketNumber, String? requestText})> _classify(
@@ -385,7 +391,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      final answer = await _voice.listenOnce(languageCode: worker.languageCode);
+      final answer = await _listen(worker.languageCode);
       if (!_alive(token)) return;
 
       if (_isYes(answer)) {
@@ -411,12 +417,9 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       await _voice.speak(p.retry, worker.languageCode);
       if (!_alive(token)) return;
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      final again = (await _voice.listenOnce(languageCode: worker.languageCode)).trim();
+      final again = await _listen(worker.languageCode);
       if (!_alive(token)) return;
-      if (again.isEmpty) {
-        await _voice.speak(p.noInput, worker.languageCode);
-        return;
-      }
+      if (again.isEmpty) return; // silence → reset to home
       text = again;
     }
   }
@@ -428,14 +431,11 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       setStateIfAlive(token, () => _state = _KioskState.listening);
       await _voice.speak(p.ticketPrompt, worker.languageCode);
       if (!_alive(token)) return;
-      final said = await _voice.listenOnce(languageCode: worker.languageCode);
+      final said = await _listen(worker.languageCode);
       if (!_alive(token)) return;
       id = parseSpokenTicket(said);
     }
-    if (id == null) {
-      await _voice.speak(p.noInput, worker.languageCode);
-      return;
-    }
+    if (id == null) return; // didn't catch a number → quietly reset to home
     setStateIfAlive(token, () => _state = _KioskState.thinking);
     try {
       final req = await backend.requestByTicket(id);
@@ -449,14 +449,16 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (_alive(token)) await _voice.speak(p.closing, worker.languageCode);
     } on ApiException catch (e) {
       if (!_alive(token)) return;
-      await _voice.speak(
-          e.statusCode == 404 ? p.noSuchTicket : p.noInput, worker.languageCode);
+      if (e.statusCode == 404) {
+        await _voice.speak(p.noSuchTicket, worker.languageCode);
+      }
+      // Other errors → stay quiet; finally resets to home.
     }
   }
 
-  void _scheduleReset() {
+  void _scheduleReset(Duration delay) {
     _resetTimer?.cancel();
-    _resetTimer = Timer(_resultLinger, () {
+    _resetTimer = Timer(delay, () {
       if (mounted && !_paused) _startScanning();
     });
   }
