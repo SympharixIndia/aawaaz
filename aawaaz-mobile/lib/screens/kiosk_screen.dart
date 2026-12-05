@@ -18,6 +18,7 @@ import '../services/categorizer.dart';
 import '../services/spoken_number.dart';
 import '../services/voice_service.dart';
 import '../ui/formatting.dart';
+import '../ui/kiosk_visuals.dart';
 import 'manager_login_screen.dart';
 
 /// Always-on worker kiosk (V6). The front camera scans continuously; when a
@@ -80,6 +81,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   bool _detecting = false; // an ML Kit detect call is in flight
   DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
   bool _cloudSttDown = false; // Sarvam STT not configured → use device STT
+  final ValueNotifier<double> _level = ValueNotifier(0); // mic loudness for the wave
 
   @override
   void initState() {
@@ -99,6 +101,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     _voice.dispose();
     _faceDetector?.close();
     _controller?.dispose();
+    _level.dispose();
     super.dispose();
   }
 
@@ -377,30 +380,40 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   /// text); falls back to on-device recognition if STT isn't configured
   /// (remembered) or recording/transcription fails. On silence returns ''.
   Future<String> _listen(BackendService backend, String lang) async {
-    if (!_cloudSttDown) {
-      try {
-        final audio = await _voice.recordUtterance(
-          maxDuration: _listenFor,
-          pauseFor: _pauseFor,
-          noSpeechTimeout: _noSpeechTimeout,
-        );
-        if (audio != null && audio.isNotEmpty) {
-          return (await backend.transcribe(audio, lang)).trim();
-        }
-        // audio == null → recording unavailable; fall through to device STT.
-      } on ApiException catch (e) {
-        if (e.statusCode == 503) _cloudSttDown = true; // not configured → stop trying
-      } catch (_) {
-        // transient; fall through to device STT this turn.
-      }
+    void level(double l) {
+      if (mounted) _level.value = l;
     }
-    return (await _voice.listenOnce(
-      languageCode: lang,
-      listenFor: _listenFor,
-      pauseFor: _pauseFor,
-      noSpeechTimeout: _noSpeechTimeout,
-    ))
-        .trim();
+
+    try {
+      if (!_cloudSttDown) {
+        try {
+          final audio = await _voice.recordUtterance(
+            maxDuration: _listenFor,
+            pauseFor: _pauseFor,
+            noSpeechTimeout: _noSpeechTimeout,
+            onLevel: level,
+          );
+          if (audio != null && audio.isNotEmpty) {
+            return (await backend.transcribe(audio, lang)).trim();
+          }
+          // audio == null → recording unavailable; fall through to device STT.
+        } on ApiException catch (e) {
+          if (e.statusCode == 503) _cloudSttDown = true; // not configured
+        } catch (_) {
+          // transient; fall through to device STT this turn.
+        }
+      }
+      return (await _voice.listenOnce(
+        languageCode: lang,
+        listenFor: _listenFor,
+        pauseFor: _pauseFor,
+        noSpeechTimeout: _noSpeechTimeout,
+        onLevel: level,
+      ))
+          .trim();
+    } finally {
+      if (mounted) _level.value = 0; // settle the wave when the turn ends
+    }
   }
 
   /// Classify via the backend; on any failure treat it as a new request.
@@ -596,122 +609,190 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       case _KioskState.scanning:
         return _scanningView(theme);
       case _KioskState.greeting:
-        return _centered(theme, Icons.verified_user,
-            'Namaste, ${_worker?.name ?? ''}', p.ask);
+        return _stage(
+          _state,
+          _resultCard(theme, Icons.verified_user,
+              'Namaste, ${_worker?.name ?? ''}', p.ask),
+        );
       case _KioskState.listening:
-        return _centered(theme, Icons.graphic_eq, 'Listening…', null,
-            spin: false);
+        return _listeningView(theme, p);
       case _KioskState.thinking:
-        return const CircularProgressIndicator();
+        return _thinkingView(theme);
       case _KioskState.confirming:
-        return _confirmingView(theme, p);
+        return _stage(_state, _confirmingCard(theme, p));
       case _KioskState.done:
-        return _centered(theme, Icons.check_circle, 'Ticket #$_ticketNo',
-            'Request filed');
+        return _stage(
+          _state,
+          _resultCard(theme, Icons.check_circle, 'Ticket #$_ticketNo',
+              'Request filed',
+              big: true),
+        );
       case _KioskState.status:
         final reply = _statusReq?.workerReply;
-        return _centered(
-          theme,
-          Icons.fact_check,
-          'Ticket #$_ticketNo',
-          (reply != null && reply.trim().isNotEmpty) ? reply : p.pending,
+        return _stage(
+          _state,
+          _resultCard(theme, Icons.fact_check, 'Ticket #$_ticketNo',
+              (reply != null && reply.trim().isNotEmpty) ? reply : p.pending),
         );
     }
   }
 
-  Widget _centered(ThemeData theme, IconData icon, String title, String? subtitle,
-      {bool spin = false}) {
+  /// Wrap a state's content in a keyed pop-in so it animates on each change.
+  Widget _stage(_KioskState key, Widget child) => PopIn(
+        key: ValueKey(key),
+        child: Padding(padding: const EdgeInsets.all(24), child: child),
+      );
+
+  Widget _resultCard(ThemeData theme, IconData icon, String title,
+      String? subtitle,
+      {bool big = false}) {
+    final scheme = theme.colorScheme;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+              shape: BoxShape.circle, color: scheme.primaryContainer),
+          child: Icon(icon, size: big ? 72 : 60, color: scheme.onPrimaryContainer),
+        ),
+        const SizedBox(height: 24),
+        Text(title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.displaySmall
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 14),
+          Text(subtitle,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge
+                  ?.copyWith(color: scheme.outline)),
+        ],
+      ],
+    );
+  }
+
+  Widget _confirmingCard(ThemeData theme, Prompts p) {
+    final scheme = theme.colorScheme;
+    final category = _category;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.hearing, size: 56, color: scheme.primary),
+        const SizedBox(height: 20),
+        Text('"$_understood"',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.bold)),
+        if (category != null) ...[
+          const SizedBox(height: 16),
+          Chip(
+            avatar: Icon(categoryIcon(category.categoryKey), size: 18),
+            label: Text(categoryLabel(category.categoryKey)),
+          ),
+        ],
+        const SizedBox(height: 18),
+        Text(p.confirmSuffix,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleLarge?.copyWith(color: scheme.outline)),
+      ],
+    );
+  }
+
+  Widget _listeningView(ThemeData theme, Prompts p) {
+    final scheme = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 96, color: theme.colorScheme.primary),
-          const SizedBox(height: 24),
-          Text(title,
+          SizedBox(
+            height: 120,
+            child: Center(child: VoiceWave(level: _level, color: scheme.primary)),
+          ),
+          const SizedBox(height: 28),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.mic, color: scheme.primary),
+              const SizedBox(width: 8),
+              Text('Listening…',
+                  style: theme.textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(p.ask,
               textAlign: TextAlign.center,
-              style: theme.textTheme.displaySmall
-                  ?.copyWith(fontWeight: FontWeight.bold)),
-          if (subtitle != null) ...[
-            const SizedBox(height: 16),
-            Text(subtitle,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleLarge
-                    ?.copyWith(color: theme.colorScheme.outline)),
-          ],
+              style: theme.textTheme.bodyLarge?.copyWith(color: scheme.outline)),
         ],
       ),
     );
   }
 
-  Widget _confirmingView(ThemeData theme, Prompts p) {
-    final category = _category;
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.help_outline, size: 96, color: theme.colorScheme.primary),
-          const SizedBox(height: 24),
-          Text('"$_understood"',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.bold)),
-          if (category != null) ...[
-            const SizedBox(height: 16),
-            Chip(
-              avatar: Icon(categoryIcon(category.categoryKey), size: 18),
-              label: Text(categoryLabel(category.categoryKey)),
-            ),
-          ],
-          const SizedBox(height: 16),
-          Text(p.confirmSuffix,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge
-                  ?.copyWith(color: theme.colorScheme.outline)),
-        ],
-      ),
+  Widget _thinkingView(ThemeData theme) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const SizedBox(
+            width: 56, height: 56, child: CircularProgressIndicator(strokeWidth: 3)),
+        const SizedBox(height: 20),
+        Text('…',
+            style: theme.textTheme.headlineMedium
+                ?.copyWith(color: theme.colorScheme.outline)),
+      ],
     );
   }
 
   Widget _scanningView(ThemeData theme) {
     final controller = _controller;
+    final scheme = theme.colorScheme;
     // A large oval "put your face here" guide with the live preview inside.
     final size = MediaQuery.of(context).size;
-    final ovalW = (size.width * 0.7).clamp(220.0, 340.0);
+    final ovalW = (size.width * 0.66).clamp(220.0, 320.0);
     final ovalH = ovalW * 1.25;
+    final radius = BorderRadius.all(Radius.elliptical(ovalW / 2, ovalH / 2));
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Text(AppConstants.appName,
             style: theme.textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text("Every worker's voice, on record",
+            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.outline)),
         const SizedBox(height: 28),
         if (controller != null && controller.value.isInitialized)
-          Container(
+          ScanPulse(
             width: ovalW,
             height: ovalH,
-            decoration: BoxDecoration(
-              shape: BoxShape.rectangle,
-              borderRadius: BorderRadius.all(Radius.elliptical(ovalW / 2, ovalH / 2)),
-              border: Border.all(color: theme.colorScheme.primary, width: 4),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.all(Radius.elliptical(ovalW / 2, ovalH / 2)),
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(
-                  width: controller.value.previewSize?.height ?? ovalW,
-                  height: controller.value.previewSize?.width ?? ovalH,
-                  child: CameraPreview(controller),
+            color: scheme.primary,
+            child: Container(
+              width: ovalW,
+              height: ovalH,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: scheme.primary, width: 4),
+              ),
+              child: ClipRRect(
+                borderRadius: radius,
+                child: FittedBox(
+                  fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: controller.value.previewSize?.height ?? ovalW,
+                    height: controller.value.previewSize?.width ?? ovalH,
+                    child: CameraPreview(controller),
+                  ),
                 ),
               ),
             ),
-          ),
+          )
+        else
+          const SizedBox(
+              height: 90, child: Center(child: CircularProgressIndicator())),
         const SizedBox(height: 28),
         Text('Look here to begin',
-            style: theme.textTheme.titleLarge
-                ?.copyWith(color: theme.colorScheme.outline)),
+            style: theme.textTheme.titleLarge?.copyWith(color: scheme.outline)),
       ],
     );
   }

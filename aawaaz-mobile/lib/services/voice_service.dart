@@ -83,6 +83,7 @@ class VoiceService {
     Duration listenFor = const Duration(seconds: 20),
     Duration pauseFor = const Duration(seconds: 3),
     Duration noSpeechTimeout = const Duration(seconds: 6),
+    void Function(double level)? onLevel,
   }) async {
     if (!await initStt()) return '';
     // Let the just-spoken prompt's audio fully release before opening the mic.
@@ -109,6 +110,8 @@ class VoiceService {
         if (last.isNotEmpty) silenceWatch?.cancel(); // speaking → allow full turn
         if (r.finalResult) finish(last);
       },
+      onSoundLevelChange:
+          onLevel == null ? null : (l) => onLevel((l / 10).clamp(0.0, 1.0)),
       listenOptions: SpeechListenOptions(
         localeId: languageCode,
         listenFor: listenFor,
@@ -138,6 +141,7 @@ class VoiceService {
     Duration pauseFor = const Duration(seconds: 2),
     Duration noSpeechTimeout = const Duration(seconds: 6),
     double loudnessDb = -35,
+    void Function(double level)? onLevel,
   }) async {
     try {
       if (!await _recorder.hasPermission()) return null;
@@ -155,6 +159,8 @@ class VoiceService {
           in _recorder.onAmplitudeChanged(const Duration(milliseconds: 200))) {
         final now = DateTime.now();
         final elapsed = now.difference(start);
+        // Map dBFS (~-45 quiet .. 0 loud) to 0..1 for the UI wave.
+        onLevel?.call(((amp.current + 45) / 45).clamp(0.0, 1.0));
         if (amp.current > loudnessDb) {
           spoke = true;
           lastLoud = now;
