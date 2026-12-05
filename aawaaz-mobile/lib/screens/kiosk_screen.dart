@@ -580,24 +580,26 @@ class _KioskScreenState extends State<KioskScreen>
     if (_alive(token)) setState(fn);
   }
 
-  /// Minimal yes detector across hi/bn/en (no → anything not clearly yes).
   /// Yes / No / unclear from a spoken answer (hi/bn/en). Null = couldn't tell.
+  ///
+  /// NO is checked first on purpose: negations like "ঠিক নেই" / "ठीक नहीं"
+  /// ("not okay") contain a positive word but mean no.
   bool? _yesNo(String text) {
     final t = ' ${text.toLowerCase().trim()} ';
+    const no = [
+      'no', 'nope', 'nah', 'wrong', 'incorrect', 'not',
+      'nahi', 'nahin', 'galat', // romanised
+      'না', 'নেই', 'নয়', 'ভুল', // Bengali: na / nei / noy / bhul
+      'नहीं', 'नही', 'ना', 'गलत', // Devanagari
+    ];
     const yes = [
       'yes', 'yeah', 'yep', 'yup', 'correct', 'right', 'okay', 'ok', 'sure',
       'haan', 'haa', 'han', 'ji', 'sahi', 'theek', 'thik', 'bilkul', // romanised
-      'হ্যাঁ', 'হ্যা', 'ঠিক', 'সঠিক', // Bengali
+      'হ্যাঁ', 'হ্যা', 'ঠিক', 'সঠিক', 'আচ্ছা', // Bengali
       'हाँ', 'हां', 'हा', 'जी', 'सही', 'ठीक', 'बिल्कुल', // Devanagari
     ];
-    const no = [
-      'no', 'nope', 'nah', 'wrong', 'incorrect',
-      'nahi', 'nahin', 'galat', // romanised
-      'না', 'ভুল', // Bengali
-      'नहीं', 'नही', 'ना', 'गलत', // Devanagari
-    ];
-    if (yes.any((w) => t.contains(w))) return true;
     if (no.any((w) => t.contains(w))) return false;
+    if (yes.any((w) => t.contains(w))) return true;
     return null;
   }
 

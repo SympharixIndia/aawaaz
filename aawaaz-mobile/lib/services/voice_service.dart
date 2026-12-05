@@ -86,6 +86,7 @@ class VoiceService {
     void Function(double level)? onLevel,
   }) async {
     if (!await initStt()) return '';
+    if (_speech.isListening) await _speech.stop(); // never run two listens at once
     // Let the just-spoken prompt's audio fully release before opening the mic.
     await Future.delayed(const Duration(milliseconds: 250));
     final completer = Completer<String>();
@@ -145,6 +146,9 @@ class VoiceService {
   }) async {
     try {
       if (!await _recorder.hasPermission()) return null;
+      if (await _recorder.isRecording()) {
+        await _recorder.stop(); // never run two recordings at once
+      }
       final path =
           '${Directory.systemTemp.path}/aawaaz_utt_${DateTime.now().millisecondsSinceEpoch}.wav';
       await _recorder.start(
