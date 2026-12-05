@@ -444,8 +444,10 @@ class _KioskScreenState extends State<KioskScreen>
             return (await backend.transcribe(audio, lang)).trim();
           }
           // audio == null → recording unavailable; fall through to device STT.
-        } on ApiException catch (e) {
-          if (e.statusCode == 503) _cloudSttDown = true; // not configured
+        } on ApiException catch (_) {
+          // STT unavailable/misconfigured (503, deprecated model, bad audio) →
+          // stop trying cloud for this session and use device STT (no double-listen).
+          _cloudSttDown = true;
         } catch (_) {
           // transient; fall through to device STT this turn.
         }
