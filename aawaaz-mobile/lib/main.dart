@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'constants.dart';
 import 'data/backend_service.dart';
+import 'navigation.dart';
 import 'screens/kiosk_screen.dart';
 import 'ui/theme.dart';
 
@@ -33,6 +34,7 @@ class AawaazApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: aawaazTheme(Brightness.light),
       darkTheme: aawaazTheme(Brightness.dark),
+      navigatorObservers: [routeObserver],
       home: const KioskScreen(),
     );
   }

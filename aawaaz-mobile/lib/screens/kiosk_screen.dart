@@ -14,6 +14,7 @@ import '../data/backend_service.dart';
 import '../l10n/prompts.dart';
 import '../models/api/request_dto.dart';
 import '../models/api/user_dto.dart';
+import '../navigation.dart';
 import '../services/categorizer.dart';
 import '../services/spoken_number.dart';
 import '../services/voice_service.dart';
@@ -54,7 +55,8 @@ class KioskScreen extends StatefulWidget {
   State<KioskScreen> createState() => _KioskScreenState();
 }
 
-class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
+class _KioskScreenState extends State<KioskScreen>
+    with WidgetsBindingObserver, RouteAware {
   final _voice = VoiceService();
 
   CameraController? _controller;
@@ -94,7 +96,15 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute) routeObserver.subscribe(this, route);
+  }
+
+  @override
   void dispose() {
+    routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     _scanTimer?.cancel();
     _resetTimer?.cancel();
@@ -103,6 +113,24 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     _controller?.dispose();
     _level.dispose();
     super.dispose();
+  }
+
+  // --- Route visibility: the camera only runs while the kiosk is on screen ---
+
+  /// Another screen (the manager flow) was pushed on top → stop scanning fully.
+  @override
+  void didPushNext() {
+    _paused = true;
+    _teardownCamera();
+  }
+
+  /// Returned to the kiosk → resume scanning once the other camera has released.
+  @override
+  void didPopNext() {
+    _paused = false;
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (mounted && !_paused && _controller == null) _initCamera();
+    });
   }
 
   @override
@@ -573,21 +601,12 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
 
   // --- Manager hand-off (releases the camera for registration's own capture) ----------------
 
-  Future<void> _openManager() async {
-    // Fully shut the kiosk camera down for the whole manager flow — scanning
-    // only ever runs on the home page.
-    _paused = true;
-    await _teardownCamera();
-    if (!mounted) {
-      _paused = false;
-      return;
-    }
-    await Navigator.of(context)
+  void _openManager() {
+    // Just navigate — the RouteObserver (didPushNext/didPopNext) tears the
+    // kiosk camera down while the manager flow is on top and restores it on
+    // return, so scanning only ever runs on the kiosk home page.
+    Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => const ManagerLoginScreen()));
-    _paused = false;
-    // Give the registration screen's camera time to release before re-acquiring.
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (mounted) await _initCamera();
   }
 
   // --- UI -----------------------------------------------------------------------------------
