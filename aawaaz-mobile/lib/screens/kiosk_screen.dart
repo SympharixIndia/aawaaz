@@ -609,7 +609,12 @@ class _KioskScreenState extends State<KioskScreen>
   void _scheduleReset(Duration delay) {
     _resetTimer?.cancel();
     _resetTimer = Timer(delay, () {
-      if (mounted && !_paused) _startScanning();
+      if (mounted && !_paused) {
+        // Brief idle gap so a worker still standing there isn't immediately
+        // greeted again (avoids a re-greet loop when they pause to think).
+        _nextAllowed = DateTime.now().add(const Duration(seconds: 4));
+        _startScanning();
+      }
     });
   }
 
