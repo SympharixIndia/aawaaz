@@ -49,6 +49,16 @@ class BackendService {
     return UserDto.fromJson(json as Map<String, dynamic>);
   }
 
+  /// Fire-and-forget conversation trace for live backend-terminal debugging.
+  /// Never throws — debugging must not affect the flow.
+  Future<void> logEvent(String role, String message) async {
+    try {
+      await _api.post('/api/debug/event', {'role': role, 'message': message});
+    } catch (_) {
+      // ignore — purely a debug aid
+    }
+  }
+
   /// Cloud speech-to-text (Sarvam, via the backend). Returns the transcript
   /// (possibly empty). Throws [ApiException] 503 when STT isn't configured/available
   /// so the caller can fall back to on-device recognition.

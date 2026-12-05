@@ -264,9 +264,10 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         return;
       } on ApiException catch (e) {
         if (e.statusCode == 401 && _scanningNow()) {
+          unawaited(backend.logEvent('ACTION', 'face not recognised'));
           _nextAllowed = DateTime.now().add(_unknownCooldown);
-          await _voice.speak(
-              Prompts.forLanguage('en-IN').registerWithManager, 'en-IN');
+          await _say(
+              backend, Prompts.forLanguage('en-IN').registerWithManager, 'en-IN');
         }
         // 400/503/network → not matched; fall through to resume scanning.
       } catch (_) {
@@ -330,7 +331,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       _state = _KioskState.greeting;
     });
     try {
-      await _voice.speak('Namaste ${worker.name}. ${p.ask}', lang);
+      await _say(backend, 'Namaste ${worker.name}. ${p.ask}', lang);
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
@@ -344,7 +345,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
 
       // Unclear → ask once what they want, re-listen, and re-classify.
       if (intent.intent == 'UNKNOWN') {
-        await _voice.speak(p.clarify, lang);
+        await _say(backend, p.clarify, lang);
         if (!_alive(token)) return;
         setStateIfAlive(token, () => _state = _KioskState.listening);
         final retry = await _listen(backend, lang);
@@ -355,6 +356,12 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         intent = await _classify(backend, said, lang);
         if (!_alive(token)) return;
       }
+
+      unawaited(backend.logEvent(
+          'INTENT',
+          '${intent.intent}'
+          '${intent.ticketNumber != null ? ' ticket=${intent.ticketNumber}' : ''}'
+          '${intent.requestText != null && intent.requestText!.isNotEmpty ? ' text="${intent.requestText}"' : ''}'));
 
       if (intent.intent == 'CHECK_STATUS') {
         await _handleStatus(token, backend, worker, p, intent.ticketNumber);
@@ -379,7 +386,19 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   /// A single hands-free listen. Prefers Sarvam cloud STT (record → backend →
   /// text); falls back to on-device recognition if STT isn't configured
   /// (remembered) or recording/transcription fails. On silence returns ''.
+  /// Speak a prompt and log it to the backend conversation trace.
+  Future<void> _say(BackendService backend, String text, String lang) async {
+    unawaited(backend.logEvent('SAY', text));
+    await _voice.speak(text, lang);
+  }
+
   Future<String> _listen(BackendService backend, String lang) async {
+    final text = await _listenRaw(backend, lang);
+    if (text.isNotEmpty) unawaited(backend.logEvent('HEARD', text));
+    return text;
+  }
+
+  Future<String> _listenRaw(BackendService backend, String lang) async {
     void level(double l) {
       if (mounted) _level.value = l;
     }
@@ -437,7 +456,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         _category = result;
         _state = _KioskState.confirming;
       });
-      await _voice.speak(p.confirm(text), worker.languageCode);
+      await _say(backend, p.confirm(text), worker.languageCode);
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
@@ -455,12 +474,14 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
           urgency: result.urgency,
         );
         if (!_alive(token)) return;
+        unawaited(backend.logEvent('ACTION',
+            'created ticket #${req.id} (${result.categoryKey}, ${result.urgency.name})'));
         setStateIfAlive(token, () {
           _ticketNo = req.id;
           _state = _KioskState.done;
         });
-        await _voice.speak(p.acknowledge(req.id), worker.languageCode);
-        if (_alive(token)) await _voice.speak(p.closing, worker.languageCode);
+        await _say(backend, p.acknowledge(req.id), worker.languageCode);
+        if (_alive(token)) await _say(backend, p.closing, worker.languageCode);
         return;
       }
 
@@ -472,7 +493,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       }
 
       // Explicit "no" (or still unclear) → start over with a fresh query.
-      await _voice.speak(p.retry, worker.languageCode);
+      await _say(backend, p.retry, worker.languageCode);
       if (!_alive(token)) return;
       setStateIfAlive(token, () => _state = _KioskState.listening);
       final again = await _listen(backend, worker.languageCode);
@@ -488,7 +509,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     var id = ticketNumber;
     if (id == null) {
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      await _voice.speak(p.ticketPrompt, worker.languageCode);
+      await _say(backend, p.ticketPrompt, worker.languageCode);
       if (!_alive(token)) return;
       final said = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
@@ -499,17 +520,20 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     try {
       final req = await backend.requestByTicket(id);
       if (!_alive(token)) return;
+      unawaited(backend.logEvent(
+          'ACTION', 'status ticket #${req.id} -> ${req.status.name}'));
       setStateIfAlive(token, () {
         _statusReq = req;
         _ticketNo = req.id;
         _state = _KioskState.status;
       });
-      await _voice.speak(p.statusSpeech(req.workerReply), worker.languageCode);
-      if (_alive(token)) await _voice.speak(p.closing, worker.languageCode);
+      await _say(backend, p.statusSpeech(req.workerReply), worker.languageCode);
+      if (_alive(token)) await _say(backend, p.closing, worker.languageCode);
     } on ApiException catch (e) {
       if (!_alive(token)) return;
       if (e.statusCode == 404) {
-        await _voice.speak(p.noSuchTicket, worker.languageCode);
+        unawaited(backend.logEvent('ACTION', 'status ticket #$id -> not found'));
+        await _say(backend, p.noSuchTicket, worker.languageCode);
       }
       // Other errors → stay quiet; finally resets to home.
     }
