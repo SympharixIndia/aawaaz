@@ -79,6 +79,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   bool _streaming = false; // camera image stream running
   bool _detecting = false; // an ML Kit detect call is in flight
   DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _cloudSttDown = false; // Sarvam STT not configured → use device STT
 
   @override
   void initState() {
@@ -316,7 +317,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      var said = await _listen(lang);
+      var said = await _listen(backend, lang);
       if (!_alive(token)) return;
       if (said.isEmpty) return; // silence → finally resets to home
 
@@ -329,7 +330,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
         await _voice.speak(p.clarify, lang);
         if (!_alive(token)) return;
         setStateIfAlive(token, () => _state = _KioskState.listening);
-        final retry = await _listen(lang);
+        final retry = await _listen(backend, lang);
         if (!_alive(token)) return;
         if (retry.isEmpty) return;
         said = retry;
@@ -358,16 +359,35 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// A single short listen. The kiosk is hands-free, so on silence we just
-  /// return '' and let the caller quietly reset — no "tap the mic" prompt.
-  Future<String> _listen(String lang) async =>
-      (await _voice.listenOnce(
-        languageCode: lang,
-        listenFor: _listenFor,
-        pauseFor: _pauseFor,
-        noSpeechTimeout: _noSpeechTimeout,
-      ))
-          .trim();
+  /// A single hands-free listen. Prefers Sarvam cloud STT (record → backend →
+  /// text); falls back to on-device recognition if STT isn't configured
+  /// (remembered) or recording/transcription fails. On silence returns ''.
+  Future<String> _listen(BackendService backend, String lang) async {
+    if (!_cloudSttDown) {
+      try {
+        final audio = await _voice.recordUtterance(
+          maxDuration: _listenFor,
+          pauseFor: _pauseFor,
+          noSpeechTimeout: _noSpeechTimeout,
+        );
+        if (audio != null && audio.isNotEmpty) {
+          return (await backend.transcribe(audio, lang)).trim();
+        }
+        // audio == null → recording unavailable; fall through to device STT.
+      } on ApiException catch (e) {
+        if (e.statusCode == 503) _cloudSttDown = true; // not configured → stop trying
+      } catch (_) {
+        // transient; fall through to device STT this turn.
+      }
+    }
+    return (await _voice.listenOnce(
+      languageCode: lang,
+      listenFor: _listenFor,
+      pauseFor: _pauseFor,
+      noSpeechTimeout: _noSpeechTimeout,
+    ))
+        .trim();
+  }
 
   /// Classify via the backend; on any failure treat it as a new request.
   Future<({String intent, int? ticketNumber, String? requestText})> _classify(
@@ -394,7 +414,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       if (!_alive(token)) return;
 
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      final answer = await _listen(worker.languageCode);
+      final answer = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       final yn = _yesNo(answer);
 
@@ -428,7 +448,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       await _voice.speak(p.retry, worker.languageCode);
       if (!_alive(token)) return;
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      final again = await _listen(worker.languageCode);
+      final again = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       if (again.isEmpty) return; // silence → reset to home
       text = again;
@@ -443,7 +463,7 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
       setStateIfAlive(token, () => _state = _KioskState.listening);
       await _voice.speak(p.ticketPrompt, worker.languageCode);
       if (!_alive(token)) return;
-      final said = await _listen(worker.languageCode);
+      final said = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       id = parseSpokenTicket(said);
     }

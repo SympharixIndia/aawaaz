@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/category.dart';
 import '../models/query.dart';
 import '../models/api/api_parse.dart';
@@ -45,6 +47,17 @@ class BackendService {
       'photoBase64': photoBase64,
     });
     return UserDto.fromJson(json as Map<String, dynamic>);
+  }
+
+  /// Cloud speech-to-text (Sarvam, via the backend). Returns the transcript
+  /// (possibly empty). Throws [ApiException] 503 when STT isn't configured/available
+  /// so the caller can fall back to on-device recognition.
+  Future<String> transcribe(List<int> audioBytes, String languageCode) async {
+    final json = await _api.post('/api/stt', {
+      'audioBase64': base64Encode(audioBytes),
+      'languageCode': languageCode,
+    });
+    return ((json as Map<String, dynamic>)['text'] ?? '').toString();
   }
 
   /// Classifies a worker's spoken utterance (hybrid LLM/rules on the backend).

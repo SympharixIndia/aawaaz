@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 /// Thin wrapper over text-to-speech (prompts) and speech-to-text (query capture).
@@ -11,6 +14,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 class VoiceService {
   final FlutterTts _tts = FlutterTts();
   final SpeechToText _speech = SpeechToText();
+  final AudioRecorder _recorder = AudioRecorder();
   bool _sttInitialized = false;
 
   /// flutter_tts uses different speech-rate scales per platform: ~0.5 is normal
@@ -123,8 +127,59 @@ class VoiceService {
     );
   }
 
+  /// Records one utterance as WAV bytes for cloud transcription. Amplitude is
+  /// used only to end early (after [pauseFor] of trailing silence, or
+  /// [noSpeechTimeout] if the person never starts) — never to decide content,
+  /// so a mis-tuned threshold just records the full [maxDuration]. Returns null
+  /// only if recording is unavailable (no permission / error) → caller falls
+  /// back to on-device STT.
+  Future<Uint8List?> recordUtterance({
+    Duration maxDuration = const Duration(seconds: 12),
+    Duration pauseFor = const Duration(seconds: 2),
+    Duration noSpeechTimeout = const Duration(seconds: 6),
+    double loudnessDb = -35,
+  }) async {
+    try {
+      if (!await _recorder.hasPermission()) return null;
+      final path =
+          '${Directory.systemTemp.path}/aawaaz_utt_${DateTime.now().millisecondsSinceEpoch}.wav';
+      await _recorder.start(
+        const RecordConfig(
+            encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1),
+        path: path,
+      );
+      final start = DateTime.now();
+      var spoke = false;
+      var lastLoud = start;
+      await for (final amp
+          in _recorder.onAmplitudeChanged(const Duration(milliseconds: 200))) {
+        final now = DateTime.now();
+        final elapsed = now.difference(start);
+        if (amp.current > loudnessDb) {
+          spoke = true;
+          lastLoud = now;
+        }
+        if (elapsed >= maxDuration) break;
+        if (!spoke && elapsed >= noSpeechTimeout) break;
+        if (spoke && now.difference(lastLoud) >= pauseFor) break;
+      }
+      final out = await _recorder.stop();
+      if (out == null) return null;
+      final file = File(out);
+      final bytes = await file.readAsBytes();
+      unawaited(file.delete().catchError((_) => file));
+      return bytes;
+    } catch (_) {
+      try {
+        await _recorder.stop();
+      } catch (_) {}
+      return null;
+    }
+  }
+
   void dispose() {
     _tts.stop();
     _speech.cancel();
+    _recorder.dispose();
   }
 }
