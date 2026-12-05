@@ -106,7 +106,9 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive) {
       _teardownCamera();
-    } else if (state == AppLifecycleState.resumed && !_paused) {
+    } else if (state == AppLifecycleState.resumed &&
+        !_paused &&
+        _controller == null) {
       _initCamera();
     }
   }
@@ -114,30 +116,42 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   // --- Camera lifecycle ---------------------------------------------------------------------
 
   Future<void> _initCamera() async {
-    try {
-      final cameras = await availableCameras();
-      final front = cameras.firstWhere(
-        (c) => c.lensDirection == CameraLensDirection.front,
-        orElse: () => cameras.first,
-      );
-      final controller = CameraController(
-        front,
-        ResolutionPreset.medium,
-        enableAudio: false,
-        imageFormatGroup:
-            Platform.isAndroid ? ImageFormatGroup.nv21 : ImageFormatGroup.bgra8888,
-      );
-      await controller.initialize();
-      if (!mounted) {
-        await controller.dispose();
+    // Release any existing controller first so we never contend for the camera.
+    final existing = _controller;
+    _controller = null;
+    await existing?.dispose();
+
+    // Retry a few times: after the registration flow the camera may still be
+    // releasing, so the first initialize() can fail transiently.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (!mounted || _paused) return;
+      try {
+        final cameras = await availableCameras();
+        final front = cameras.firstWhere(
+          (c) => c.lensDirection == CameraLensDirection.front,
+          orElse: () => cameras.first,
+        );
+        final controller = CameraController(
+          front,
+          ResolutionPreset.medium,
+          enableAudio: false,
+          imageFormatGroup: Platform.isAndroid
+              ? ImageFormatGroup.nv21
+              : ImageFormatGroup.bgra8888,
+        );
+        await controller.initialize();
+        if (!mounted || _paused) {
+          await controller.dispose();
+          return;
+        }
+        setState(() => _controller = controller);
+        _startScanning();
         return;
+      } catch (_) {
+        await Future.delayed(const Duration(milliseconds: 500));
       }
-      setState(() => _controller = controller);
-      _startScanning();
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _state = _KioskState.unavailable);
     }
+    if (mounted) setState(() => _state = _KioskState.unavailable);
   }
 
   Future<void> _teardownCamera() async {
@@ -523,12 +537,19 @@ class _KioskScreenState extends State<KioskScreen> with WidgetsBindingObserver {
   // --- Manager hand-off (releases the camera for registration's own capture) ----------------
 
   Future<void> _openManager() async {
+    // Fully shut the kiosk camera down for the whole manager flow — scanning
+    // only ever runs on the home page.
     _paused = true;
     await _teardownCamera();
-    if (!mounted) return;
+    if (!mounted) {
+      _paused = false;
+      return;
+    }
     await Navigator.of(context)
         .push(MaterialPageRoute(builder: (_) => const ManagerLoginScreen()));
     _paused = false;
+    // Give the registration screen's camera time to release before re-acquiring.
+    await Future.delayed(const Duration(milliseconds: 500));
     if (mounted) await _initCamera();
   }
 
