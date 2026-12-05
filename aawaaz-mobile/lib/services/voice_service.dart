@@ -87,7 +87,7 @@ class VoiceService {
   }) async {
     if (!await initStt()) return '';
     // Let the just-spoken prompt's audio fully release before opening the mic.
-    await Future.delayed(const Duration(milliseconds: 350));
+    await Future.delayed(const Duration(milliseconds: 250));
     final completer = Completer<String>();
     var last = '';
     Timer? silenceWatch;
