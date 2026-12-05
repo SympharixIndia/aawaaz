@@ -421,9 +421,39 @@ class _KioskScreenState extends State<KioskScreen>
   }
 
   Future<String> _listen(BackendService backend, String lang) async {
-    final text = await _listenRaw(backend, lang);
+    final text = _dedupeRepeat(await _listenRaw(backend, lang));
     if (text.isNotEmpty) unawaited(backend.logEvent('HEARD', text));
     return text;
+  }
+
+  /// STT sometimes returns the whole utterance twice ("X। X।" or "X X"), which
+  /// e.g. turns ticket "2" into "22". Collapse an exactly-repeated transcript.
+  String _dedupeRepeat(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return t;
+    // Repeated sentences separated by terminators (। . ? ! newline).
+    final parts = t
+        .split(RegExp(r'[।.?!\n]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.length >= 2 && parts.every((e) => e == parts.first)) {
+      return parts.first;
+    }
+    // Repeated word sequence with no punctuation ("A A").
+    final words = t.split(RegExp(r'\s+'));
+    if (words.length >= 2 && words.length.isEven) {
+      final h = words.length ~/ 2;
+      var mirrored = true;
+      for (var i = 0; i < h; i++) {
+        if (words[i] != words[h + i]) {
+          mirrored = false;
+          break;
+        }
+      }
+      if (mirrored) return words.sublist(0, h).join(' ');
+    }
+    return t;
   }
 
   Future<String> _listenRaw(BackendService backend, String lang) async {
