@@ -397,7 +397,7 @@ class _KioskScreenState extends State<KioskScreen>
         final text = (intent.requestText != null && intent.requestText!.trim().isNotEmpty)
             ? intent.requestText!.trim()
             : said;
-        await _handleRaise(token, backend, worker, p, text);
+        await _handleRaise(token, backend, worker, p, text, intent.category);
       }
     } catch (_) {
       // Network/STT hiccup — fall through to reset.
@@ -466,21 +466,27 @@ class _KioskScreenState extends State<KioskScreen>
   }
 
   /// Classify via the backend; on any failure treat it as a new request.
-  Future<({String intent, int? ticketNumber, String? requestText})> _classify(
-      BackendService backend, String text, String lang) async {
+  Future<({String intent, int? ticketNumber, String? requestText, String? category})>
+      _classify(BackendService backend, String text, String lang) async {
     try {
       return await backend.classifyIntent(text, lang);
     } catch (_) {
-      return (intent: 'RAISE_REQUEST', ticketNumber: null, requestText: text);
+      return (
+        intent: 'RAISE_REQUEST',
+        ticketNumber: null,
+        requestText: text,
+        category: null,
+      );
     }
   }
 
   Future<void> _handleRaise(int token, BackendService backend, UserDto worker,
-      Prompts p, String initialText) async {
+      Prompts p, String initialText, String? llmCategory) async {
     var text = initialText;
+    var category = llmCategory; // from the LLM for the first utterance
     var unclearTries = 0;
     while (_alive(token)) {
-      final result = Categorizer.categorize(text);
+      final result = Categorizer.resolve(category, text);
       setStateIfAlive(token, () {
         _understood = text;
         _category = result;
@@ -530,6 +536,7 @@ class _KioskScreenState extends State<KioskScreen>
       if (!_alive(token)) return;
       if (again.isEmpty) return; // silence → reset to home
       text = again;
+      category = null; // retried utterance → categorise locally
       unclearTries = 0;
     }
   }

@@ -60,4 +60,17 @@ class Categorizer {
 
   static Urgency _urgencyFor(String key) =>
       (key == 'safety' || key == 'health') ? Urgency.high : Urgency.normal;
+
+  static const Set<String> knownKeys = {
+    'safety', 'health', 'early_exit', 'leave', 'advance', 'other',
+  };
+
+  /// Urgency for a known category key (used when the category comes from the LLM).
+  static Urgency urgencyForCategory(String key) => _urgencyFor(key);
+
+  /// A [CategorizationResult] from a known category key, else categorise [text].
+  static CategorizationResult resolve(String? category, String text) =>
+      (category != null && knownKeys.contains(category))
+          ? CategorizationResult(category, _urgencyFor(category))
+          : categorize(text);
 }

@@ -72,7 +72,8 @@ class BackendService {
 
   /// Classifies a worker's spoken utterance (hybrid LLM/rules on the backend).
   /// Returns the intent plus any extracted ticket number / cleaned problem text.
-  Future<({String intent, int? ticketNumber, String? requestText})> classifyIntent(
+  Future<({String intent, int? ticketNumber, String? requestText, String? category})>
+      classifyIntent(
     String text,
     String languageCode,
   ) async {
@@ -85,6 +86,7 @@ class BackendService {
       intent: (m['intent'] ?? 'UNKNOWN').toString(),
       ticketNumber: (m['ticketNumber'] as num?)?.toInt(),
       requestText: m['requestText'] as String?,
+      category: m['category'] as String?,
     );
   }
 

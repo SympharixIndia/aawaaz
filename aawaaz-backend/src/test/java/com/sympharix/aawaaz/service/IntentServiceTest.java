@@ -48,6 +48,25 @@ class IntentServiceTest {
     }
 
     @Test
+    void parsesCategoryFromLlm() {
+        IntentResponse r = intent.fromLlmContent(
+            "{\"intent\":\"RAISE_REQUEST\",\"requestText\":\"needs salary advance\","
+                + "\"category\":\"advance\"}",
+            "orig");
+        assertEquals(IntentResponse.RAISE_REQUEST, r.intent());
+        assertEquals("advance", r.category());
+    }
+
+    @Test
+    void invalidCategoryBecomesNull() {
+        IntentResponse r = intent.fromLlmContent(
+            "{\"intent\":\"RAISE_REQUEST\",\"requestText\":\"x\",\"category\":\"money\"}",
+            "orig");
+        assertEquals(IntentResponse.RAISE_REQUEST, r.intent());
+        assertNull(r.category());
+    }
+
+    @Test
     void unparseableContentReturnsNull() {
         assertNull(intent.fromLlmContent("sorry, I cannot help with that", "x"));
     }

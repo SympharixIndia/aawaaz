@@ -37,12 +37,22 @@ public class IntentService {
     private static final String SYSTEM_PROMPT = """
             You classify a factory worker's message for a helpdesk kiosk. The worker speaks Hindi,
             Bengali, or English. Respond with ONLY a JSON object, no prose, no markdown:
-            {"intent": "RAISE_REQUEST" | "CHECK_STATUS", "ticketNumber": <integer or null>, "requestText": <string or null>}
-            - RAISE_REQUEST: the worker asks for something new or states a problem (leave, early
-              exit, salary advance, health, safety, etc.). Set requestText to a concise, cleaned
-              version of their problem in the SAME language they used; ticketNumber null.
+            {"intent": "RAISE_REQUEST" | "CHECK_STATUS", "ticketNumber": <integer or null>, "requestText": <string or null>, "category": <string or null>}
+            - RAISE_REQUEST: the worker asks for something new or states a problem. Set requestText
+              to a concise, cleaned version of their problem in the SAME language they used;
+              ticketNumber null. Set category to EXACTLY one of:
+                safety     - danger, accident, fire, injury, unsafe conditions
+                health     - illness, pain, fever, feeling unwell, doctor
+                early_exit - wants to leave work early / go early today
+                leave      - day off, holiday, absence for one or more days
+                advance    - salary advance, loan, money
+                other      - anything else
             - CHECK_STATUS: the worker asks about an existing request/ticket. Set ticketNumber to
-              the number if they say one (digits), otherwise null; requestText null.""";
+              the number if they say one (digits), otherwise null; requestText and category null.""";
+
+    /** Valid category keys (must match the seeded categories). */
+    private static final java.util.Set<String> CATEGORIES = java.util.Set.of(
+            "safety", "health", "early_exit", "leave", "advance", "other");
 
     /** Lowercased signals that the worker is asking about an existing request (any language). */
     private static final List<String> STATUS_KEYWORDS = List.of(
@@ -156,7 +166,12 @@ public class IntentService {
                 String requestText = (rt != null && !rt.toString().isBlank())
                         ? rt.toString().trim()
                         : originalText.trim();
-                return IntentResponse.raiseRequest(requestText);
+                Object cat = obj.get("category");
+                String category = cat == null ? null : cat.toString().trim().toLowerCase(Locale.ROOT);
+                if (category != null && !CATEGORIES.contains(category)) {
+                    category = null; // unknown value → let the app categorise
+                }
+                return IntentResponse.raiseRequest(requestText, category);
             }
             return null;
         } catch (Exception e) {
