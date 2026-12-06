@@ -20,6 +20,9 @@ CREATE TABLE users (
     user_type     VARCHAR(16)  NOT NULL,
     profession    VARCHAR(64),
     language_code VARCHAR(8)   NOT NULL DEFAULT 'en-IN',
+    employee_id   VARCHAR(16)  UNIQUE,                   -- e.g. EMP0007; workers only
+    phone_country_code VARCHAR(5),                       -- e.g. +91
+    phone_number  VARCHAR(20),                           -- national number, digits only
     face_embedding CLOB,                                 -- CSV of floats; null = no face enrolled
     created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_user_type CHECK (user_type IN ('MANAGER', 'WORKER'))

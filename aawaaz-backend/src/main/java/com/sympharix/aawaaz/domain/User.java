@@ -41,6 +41,16 @@ public class User {
     @Column(name = "language_code", nullable = false)
     private String languageCode = "en-IN";
 
+    /** Auto-generated at worker registration (e.g. {@code EMP0007}); null for managers. */
+    @Column(name = "employee_id", unique = true)
+    private String employeeId;
+
+    @Column(name = "phone_country_code")
+    private String phoneCountryCode;
+
+    @Column(name = "phone_number")
+    private String phoneNumber;
+
     /** Face embedding as a CSV of floats; null when no face is enrolled. */
     @Lob
     @Column(name = "face_embedding")
@@ -126,5 +136,29 @@ public class User {
 
     public void setFaceEmbedding(String faceEmbedding) {
         this.faceEmbedding = faceEmbedding;
+    }
+
+    public String getEmployeeId() {
+        return employeeId;
+    }
+
+    public void setEmployeeId(String employeeId) {
+        this.employeeId = employeeId;
+    }
+
+    public String getPhoneCountryCode() {
+        return phoneCountryCode;
+    }
+
+    public void setPhoneCountryCode(String phoneCountryCode) {
+        this.phoneCountryCode = phoneCountryCode;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
+    }
+
+    public void setPhoneNumber(String phoneNumber) {
+        this.phoneNumber = phoneNumber;
     }
 }
