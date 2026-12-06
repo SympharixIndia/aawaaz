@@ -4,7 +4,8 @@ import 'package:provider/provider.dart';
 
 import 'constants.dart';
 import 'data/backend_service.dart';
-import 'screens/home_screen.dart';
+import 'navigation.dart';
+import 'screens/kiosk_screen.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -33,7 +34,8 @@ class AawaazApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: aawaazTheme(Brightness.light),
       darkTheme: aawaazTheme(Brightness.dark),
-      home: const HomeScreen(),
+      navigatorObservers: [routeObserver],
+      home: const KioskScreen(),
     );
   }
 }

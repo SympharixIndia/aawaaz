@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/category.dart';
 import '../models/query.dart';
 import '../models/api/api_parse.dart';
@@ -45,6 +47,47 @@ class BackendService {
       'photoBase64': photoBase64,
     });
     return UserDto.fromJson(json as Map<String, dynamic>);
+  }
+
+  /// Fire-and-forget conversation trace for live backend-terminal debugging.
+  /// Never throws — debugging must not affect the flow.
+  Future<void> logEvent(String role, String message) async {
+    try {
+      await _api.post('/api/debug/event', {'role': role, 'message': message});
+    } catch (_) {
+      // ignore — purely a debug aid
+    }
+  }
+
+  /// Cloud speech-to-text (Sarvam, via the backend). Returns the transcript
+  /// (possibly empty). Throws [ApiException] 503 when STT isn't configured/available
+  /// so the caller can fall back to on-device recognition.
+  Future<String> transcribe(List<int> audioBytes, String languageCode) async {
+    final json = await _api.post('/api/stt', {
+      'audioBase64': base64Encode(audioBytes),
+      'languageCode': languageCode,
+    });
+    return ((json as Map<String, dynamic>)['text'] ?? '').toString();
+  }
+
+  /// Classifies a worker's spoken utterance (hybrid LLM/rules on the backend).
+  /// Returns the intent plus any extracted ticket number / cleaned problem text.
+  Future<({String intent, int? ticketNumber, String? requestText, String? category})>
+      classifyIntent(
+    String text,
+    String languageCode,
+  ) async {
+    final json = await _api.post('/api/intent', {
+      'text': text,
+      'languageCode': languageCode,
+    });
+    final m = json as Map<String, dynamic>;
+    return (
+      intent: (m['intent'] ?? 'UNKNOWN').toString(),
+      ticketNumber: (m['ticketNumber'] as num?)?.toInt(),
+      requestText: m['requestText'] as String?,
+      category: m['category'] as String?,
+    );
   }
 
   /// Files a request. Returns the created request (its `id` is the ticket number).

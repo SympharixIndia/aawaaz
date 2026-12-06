@@ -101,20 +101,61 @@ input and spoken output.
 
 ## How it works
 
+The worker kiosk is **voice-only and hands-free** — no buttons. Here is exactly what happens,
+step by step, when a worker walks up and says *"I need 2 days of leave."*
+
 ```
-Worker speaks ─▶ App (speech-to-text) ─▶ categorized ─▶ Backend stores the request
-                                                             │
-Manager dashboard ◀── reads requests (prioritized) ──────────┘
-       │
-       └─▶ Manager replies / resolves ─▶ Backend ─▶ Worker hears the reply (text-to-speech)
+Face in frame (on-device ML Kit)
+   └─▶ POST /api/auth/face ─▶ face server /embed (InsightFace, 1:N) ─▶ worker (name, language)
+        └─▶ Greeting (device text-to-speech): "Namaste … how can I help?"
+             └─▶ Worker speaks ─▶ record audio ─▶ POST /api/stt ─▶ Sarvam speech-to-text ─▶ text
+                  └─▶ POST /api/intent ─▶ Sarvam LLM (or keyword rules)
+                       ─▶ { intent: RAISE_REQUEST, category: "leave" }
+                       └─▶ Confirm by voice ("You said … correct?") ─▶ yes
+                            └─▶ POST /api/requests ─▶ save ticket + Sarvam translate to English
+                                 └─▶ Speak the ticket number ─▶ reset for the next person
 ```
 
-- The **app** handles the voice interaction (speech-to-text for capture, text-to-speech for
-  prompts and playback), the camera capture for face auth, and on-device categorization, and
-  calls the backend over HTTP.
-- The **backend** stores workers, requests, and categories; authenticates logins (password and
-  **face**, via the in-container face server); **translates** requests/replies (Sarvam); and
-  serves the prioritized request lists and updates.
+1. **Identify (face).** On-device **ML Kit** detects a face; the app sends one frame to
+   `POST /api/auth/face`, which asks the in-container **face server** (`/embed`, InsightFace) for
+   the embedding and does a 1:N match → returns the worker with their **preferred language**.
+2. **Greet.** The app speaks a greeting in the worker's language using the device's
+   **text-to-speech** (on-device, no network).
+3. **Speech → text (Sarvam).** The app records the utterance and sends it to `POST /api/stt`; the
+   backend forwards it to **Sarvam speech-to-text** and returns the transcript. *(If Sarvam STT is
+   unavailable, the app falls back to the device's own speech recogniser.)*
+4. **Understand the intent (Sarvam LLM).** The app sends the text to `POST /api/intent`. With a
+   Sarvam key, a **Sarvam LLM** classifies it and returns the intent, any ticket number, a cleaned
+   problem text, and the **category** (`safety / health / early_exit / leave / advance / other`).
+   **Without a key, or on any error, the backend falls back to keyword rules** — so it always
+   works. Urgency is derived from the category (safety/health = high, else normal).
+5. **Confirm by voice.** The app reads the request back and listens for **yes/no** (hi/bn/en). On
+   "no" it re-asks; nothing is filed until the worker confirms.
+6. **File the ticket (Sarvam translate).** The app calls `POST /api/requests`; the backend **saves**
+   the request (its id is the ticket number) and **translates the text to English** via **Sarvam**
+   so the manager reads English. The app then **speaks the ticket number**.
+7. **Status checks** work the same way by voice ("what's the status of ticket 2?") → the backend
+   returns the status and the manager's reply, **translated back into the worker's language**.
+
+**Who does what**
+
+| Step | Runs on | Sarvam call |
+|---|---|---|
+| Face presence | Device (ML Kit) | — |
+| Face match | Backend → face server (self-hosted InsightFace) | — |
+| Speech → text | App → backend → Sarvam | `/speech-to-text` |
+| **Intent + category** | App → backend → Sarvam LLM (**or keyword rules**) | `/v1/chat/completions` |
+| Yes/No capture | App → backend → Sarvam | `/speech-to-text` |
+| Store ticket | Backend → in-memory DB | — |
+| Translate (worker↔manager) | Backend → Sarvam | `/translate` |
+| All spoken prompts | Device (text-to-speech) | — |
+
+> **Note on the Sarvam key.** It stays **server-side** (never in the app). It is **optional**:
+> without it the kiosk still runs — speech-to-text falls back to the device recogniser, intent
+> falls back to keyword rules, and text is stored untranslated.
+
+The **manager** side is separate (behind a login): register workers (with a face photo) and the
+prioritised dashboard to reply/resolve. Scanning only ever runs on the kiosk home screen.
 
 ---
 
@@ -241,6 +282,8 @@ Base URL: `http://<host>:8080`. All JSON.
 |---|---|
 | `POST /api/auth/login` | Log in (manager or worker) by username + password. |
 | `POST /api/auth/face` | Log in a worker by face photo (1:N match). |
+| `POST /api/stt` | Speech-to-text (Sarvam). 503 if no key → app uses device STT. |
+| `POST /api/intent` | Classify an utterance → intent + ticket no. + category (Sarvam LLM, or keyword rules). |
 | `POST /api/workers` | Register a worker (optionally enrolling a face). |
 | `POST /api/requests` | File a request. |
 | `GET /api/requests?date=YYYY-MM-DD` | Manager listing for a day (priority-sorted). |

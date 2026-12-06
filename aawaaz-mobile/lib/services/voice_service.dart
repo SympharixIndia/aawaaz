@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 /// Thin wrapper over text-to-speech (prompts) and speech-to-text (query capture).
@@ -9,6 +14,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 class VoiceService {
   final FlutterTts _tts = FlutterTts();
   final SpeechToText _speech = SpeechToText();
+  final AudioRecorder _recorder = AudioRecorder();
   bool _sttInitialized = false;
 
   /// flutter_tts uses different speech-rate scales per platform: ~0.5 is normal
@@ -64,8 +70,126 @@ class VoiceService {
 
   Future<void> stopListening() => _speech.stop();
 
+  /// Listens once and resolves with the final recognised text (empty on silence).
+  /// Convenience for a linear voice flow (vs the streaming [listen]).
+  /// Listens once and resolves with the final recognised text.
+  ///
+  /// [listenFor] caps the whole turn (generous, so a long query isn't cut).
+  /// [pauseFor] ends the turn after that much trailing silence once the person
+  /// has spoken. [noSpeechTimeout] bails early (returning '') if they never
+  /// start speaking — so silence returns quickly without truncating real speech.
+  Future<String> listenOnce({
+    required String languageCode,
+    Duration listenFor = const Duration(seconds: 20),
+    Duration pauseFor = const Duration(seconds: 3),
+    Duration noSpeechTimeout = const Duration(seconds: 6),
+    void Function(double level)? onLevel,
+  }) async {
+    if (!await initStt()) return '';
+    if (_speech.isListening) await _speech.stop(); // never run two listens at once
+    // Let the just-spoken prompt's audio fully release before opening the mic.
+    await Future.delayed(const Duration(milliseconds: 250));
+    final completer = Completer<String>();
+    var last = '';
+    Timer? silenceWatch;
+    void finish(String v) {
+      silenceWatch?.cancel();
+      if (!completer.isCompleted) completer.complete(v);
+    }
+
+    // If nothing is recognised within noSpeechTimeout, give up early.
+    silenceWatch = Timer(noSpeechTimeout, () {
+      if (last.isEmpty) {
+        _speech.stop();
+        finish('');
+      }
+    });
+
+    await _speech.listen(
+      onResult: (r) {
+        last = r.recognizedWords;
+        if (last.isNotEmpty) silenceWatch?.cancel(); // speaking → allow full turn
+        if (r.finalResult) finish(last);
+      },
+      onSoundLevelChange:
+          onLevel == null ? null : (l) => onLevel((l / 10).clamp(0.0, 1.0)),
+      listenOptions: SpeechListenOptions(
+        localeId: languageCode,
+        listenFor: listenFor,
+        pauseFor: pauseFor,
+        partialResults: true,
+        cancelOnError: true,
+      ),
+    );
+    // Safety net if no final event arrives: resolve with whatever we heard.
+    return completer.future.timeout(
+      listenFor + const Duration(seconds: 3),
+      onTimeout: () {
+        _speech.stop();
+        return last;
+      },
+    );
+  }
+
+  /// Records one utterance as WAV bytes for cloud transcription. Amplitude is
+  /// used only to end early (after [pauseFor] of trailing silence, or
+  /// [noSpeechTimeout] if the person never starts) — never to decide content,
+  /// so a mis-tuned threshold just records the full [maxDuration]. Returns null
+  /// only if recording is unavailable (no permission / error) → caller falls
+  /// back to on-device STT.
+  Future<Uint8List?> recordUtterance({
+    Duration maxDuration = const Duration(seconds: 12),
+    Duration pauseFor = const Duration(seconds: 2),
+    Duration noSpeechTimeout = const Duration(seconds: 6),
+    double loudnessDb = -35,
+    void Function(double level)? onLevel,
+  }) async {
+    try {
+      if (!await _recorder.hasPermission()) return null;
+      if (await _recorder.isRecording()) {
+        await _recorder.stop(); // never run two recordings at once
+      }
+      final path =
+          '${Directory.systemTemp.path}/aawaaz_utt_${DateTime.now().millisecondsSinceEpoch}.wav';
+      await _recorder.start(
+        const RecordConfig(
+            encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1),
+        path: path,
+      );
+      final start = DateTime.now();
+      var spoke = false;
+      var lastLoud = start;
+      await for (final amp
+          in _recorder.onAmplitudeChanged(const Duration(milliseconds: 200))) {
+        final now = DateTime.now();
+        final elapsed = now.difference(start);
+        // Map dBFS (~-45 quiet .. 0 loud) to 0..1 for the UI wave.
+        onLevel?.call(((amp.current + 45) / 45).clamp(0.0, 1.0));
+        if (amp.current > loudnessDb) {
+          spoke = true;
+          lastLoud = now;
+        }
+        if (elapsed >= maxDuration) break;
+        if (!spoke && elapsed >= noSpeechTimeout) break;
+        if (spoke && now.difference(lastLoud) >= pauseFor) break;
+      }
+      final out = await _recorder.stop();
+      if (out == null) return null;
+      final file = File(out);
+      final bytes = await file.readAsBytes();
+      unawaited(file.delete().catchError((_) => file));
+      return bytes;
+    } catch (_) {
+      try {
+        await _recorder.stop();
+      } catch (_) {}
+      return null;
+    }
+  }
+
   void dispose() {
     _tts.stop();
     _speech.cancel();
+    _recorder.dispose();
   }
 }

@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
-import 'manager_dashboard_screen.dart';
+import 'manager_home_screen.dart';
 
 /// Manager login — authenticates against the backend and requires a MANAGER account.
 class ManagerLoginScreen extends StatefulWidget {
@@ -47,7 +47,7 @@ class _ManagerLoginScreenState extends State<ManagerLoginScreen> {
         return;
       }
       navigator.pushReplacement(
-        MaterialPageRoute(builder: (_) => const ManagerDashboardScreen()),
+        MaterialPageRoute(builder: (_) => const ManagerHomeScreen()),
       );
     } on ApiException catch (e) {
       if (!mounted) return;
