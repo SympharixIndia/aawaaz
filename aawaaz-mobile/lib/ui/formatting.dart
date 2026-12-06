@@ -45,6 +45,19 @@ String statusLabel(QueryStatus s) => switch (s) {
       QueryStatus.resolved => 'Resolved',
     };
 
+/// Colour for a status pill, so the manager scans pending vs resolved at a glance.
+Color statusColor(QueryStatus s, ColorScheme scheme) => switch (s) {
+      QueryStatus.open => const Color(0xFFE6961F), // amber (brand accent)
+      QueryStatus.inProgress => const Color(0xFF1E88E5), // blue
+      QueryStatus.resolved => const Color(0xFF2E9E5B), // green
+    };
+
+IconData statusIcon(QueryStatus s) => switch (s) {
+      QueryStatus.open => Icons.fiber_new,
+      QueryStatus.inProgress => Icons.hourglass_bottom,
+      QueryStatus.resolved => Icons.check_circle,
+    };
+
 /// Display label for a category key (categories are a fixed, known set).
 String categoryLabel(String key) => switch (key) {
       'safety' => 'Safety',
