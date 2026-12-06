@@ -149,9 +149,9 @@ domain/glossary system prompt, e.g.:
 (B) can fold intent into the stream's final-transcript handler. (A) stays as the offline/fallback
 recording path. (D) also makes the UI wave reactive to live partials.
 
-**Note on TTS.** Prompts are currently spoken with **device TTS** (`flutter_tts`). It isn't part of
-the delay. If the team wants Sarvam TTS for consistency with "Sarvam primary", that's a separate,
-non-urgent change — flag it as a decision, not a latency fix.
+**Note on TTS → see §9 (approved: move to Sarvam TTS).** Prompts are currently spoken with device
+TTS (`flutter_tts`); this isn't part of the delay, but we're moving to Sarvam TTS for a
+better/consistent Indian-language voice.
 
 **Effort:** A = M, B = M, C = S, D = M (+verification). **Risk:** A/C low, B low, D medium.
 
@@ -182,20 +182,35 @@ the session. Pairs with #1. **Effort:** S. **Risk:** low.
 
 ---
 
+## 9. Move TTS to Sarvam (approved)
+
+Replace device `flutter_tts` with **Sarvam TTS** (Bulbul) for spoken prompts, key kept server-side
+(as with STT/intent/translate):
+- Add `POST /api/tts { text, languageCode }` → backend → Sarvam TTS → returns audio (base64) → the
+  app plays it. Confirm the exact Sarvam TTS model/endpoint at build.
+- Keep device `flutter_tts` as the **emergency fallback** (Sarvam unreachable).
+- Mitigate the small pre-speak delay by **caching the fixed prompts** (greeting, confirm/closing)
+  so repeated lines aren't re-synthesised each time.
+
+**Effort:** M. **Risk:** low–medium (adds a call before speaking; caching + fallback contain it).
+
 ## Decisions / verifications needed before building
 
 1. **#3-D Sarvam Streaming STT** — ✅ CONFIRMED available (`saaras:v4`, `/speech-to-text-realtime/ws`,
    server-side VAD). Adopt as the primary latency fix.
 2. **#3-C intent rule-first** — ✅ approved (use the LLM only when rules are unsure / for category).
-3. **#2 reply translation via chat LLM** — pending team confirmation (see explanation).
-4. **TTS device vs Sarvam TTS** — pending team decision (see explanation; separate from latency).
+3. **#2 reply translation via chat LLM** — ✅ approved (Sarvam chat + domain prompt).
+4. **TTS → Sarvam TTS** — ✅ approved (see §9); device TTS kept only as emergency fallback.
+
+**All decisions are locked — no open questions remaining.**
 
 ## Suggested build batches
 
-- **Batch A (P0 correctness, no decisions):** #1 Layer 1 + #4 (re-ask) → #1 Layer 2 (LLM number) →
-  #2 (reply translation via LLM).
-- **Batch B (latency):** #3-A (bounded VAD) + #3-C (rule-first) → #3-B (turn endpoint) → verify/adopt
-  #3-D (streaming).
+- **Batch A (P0 correctness):** #1 Layer 1 + #4 (re-ask) → #1 Layer 2 (LLM number) → #2 (reply
+  translation via Sarvam chat + domain prompt).
+- **Batch B (voice stack):** #3-D Sarvam **streaming STT** (primary) + #3-C **rule-first intent** →
+  fold intent into the final-transcript handler (#3-B); (#3-A stays as the fallback recording path)
+  → §9 **Sarvam TTS**.
 - **Batch C (polish):** #5, #6, #7, #8.
 
 ## Verified working (don't regress)
