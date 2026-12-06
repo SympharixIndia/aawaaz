@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
+import '../config/api_config.dart';
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
 import '../l10n/prompts.dart';
@@ -43,8 +45,8 @@ const _scanInterval = Duration(milliseconds: 1500);
 const _unknownCooldown = Duration(seconds: 6);
 const _resultLinger = Duration(seconds: 6); // show a result before scanning again
 const _silenceLinger = Duration(milliseconds: 1200); // quick return home on silence
-const _listenFor = Duration(seconds: 20); // max length of a spoken query (generous)
-const _pauseFor = Duration(milliseconds: 1500); // trailing silence that ends a turn
+const _listenFor = Duration(seconds: 12); // hard cap on a spoken query
+const _pauseFor = Duration(milliseconds: 1200); // trailing silence that ends a turn
 const _noSpeechTimeout = Duration(seconds: 5); // bail if they never start speaking
 
 class KioskScreen extends StatefulWidget {
@@ -81,8 +83,14 @@ class _KioskScreenState extends State<KioskScreen>
   bool _streaming = false; // camera image stream running
   bool _detecting = false; // an ML Kit detect call is in flight
   DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _cloudSttDown = false; // Sarvam STT not configured → use device STT
+  bool _streamSttDown = false; // Sarvam realtime relay unavailable → batch STT
+  bool _cloudSttDown = false; // Sarvam batch STT not configured → use device STT
+  bool _ttsDown = false; // Sarvam TTS not configured → use device TTS
+  final Map<String, Uint8List> _ttsCache = {}; // synthesised prompts, by "lang|text"
   final ValueNotifier<double> _level = ValueNotifier(0); // mic loudness for the wave
+  String _listenHint = ''; // on-screen hint while listening (matches the spoken prompt)
+  int? _lastWorkerId; // for a short re-greet when the same worker returns
+  DateTime _lastGreetAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -358,10 +366,16 @@ class _KioskScreenState extends State<KioskScreen>
       _state = _KioskState.greeting;
     });
     try {
-      await _say(backend, 'Namaste ${worker.name}. ${p.ask}', lang);
+      // #5 Short re-greet if the same worker returns within a couple of minutes.
+      final now = DateTime.now();
+      final repeat = _lastWorkerId == worker.id &&
+          now.difference(_lastGreetAt) < const Duration(minutes: 2);
+      _lastWorkerId = worker.id;
+      _lastGreetAt = now;
+      await _say(backend, repeat ? p.ask : 'Namaste ${worker.name}. ${p.ask}', lang);
       if (!_alive(token)) return;
 
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, p.ask);
       var said = await _listen(backend, lang);
       if (!_alive(token)) return;
       if (said.isEmpty) return; // silence → finally resets to home
@@ -374,7 +388,7 @@ class _KioskScreenState extends State<KioskScreen>
       if (intent.intent == 'UNKNOWN') {
         await _say(backend, p.clarify, lang);
         if (!_alive(token)) return;
-        setStateIfAlive(token, () => _state = _KioskState.listening);
+        _startListening(token, p.ask);
         final retry = await _listen(backend, lang);
         if (!_alive(token)) return;
         if (retry.isEmpty) return;
@@ -393,10 +407,9 @@ class _KioskScreenState extends State<KioskScreen>
       if (intent.intent == 'CHECK_STATUS') {
         await _handleStatus(token, backend, worker, p, intent.ticketNumber);
       } else {
-        final text = (intent.requestText != null && intent.requestText!.trim().isNotEmpty)
-            ? intent.requestText!.trim()
-            : said;
-        await _handleRaise(token, backend, worker, p, text, intent.category);
+        // #6 Confirm and file what the worker actually said (not the LLM's
+        // reworded version); the category still comes from the LLM.
+        await _handleRaise(token, backend, worker, p, said, intent.category);
       }
     } catch (_) {
       // Network/STT hiccup — fall through to reset.
@@ -413,9 +426,37 @@ class _KioskScreenState extends State<KioskScreen>
   /// A single hands-free listen. Prefers Sarvam cloud STT (record → backend →
   /// text); falls back to on-device recognition if STT isn't configured
   /// (remembered) or recording/transcription fails. On silence returns ''.
-  /// Speak a prompt and log it to the backend conversation trace.
+  /// Speak a prompt and log it to the backend conversation trace. Prefers Sarvam
+  /// TTS (cached per prompt); falls back to device TTS if it's unconfigured (503,
+  /// remembered) or a transient error.
   Future<void> _say(BackendService backend, String text, String lang) async {
     unawaited(backend.logEvent('SAY', text));
+    if (!_ttsDown) {
+      Uint8List? clip;
+      try {
+        final key = '$lang|$text';
+        clip = _ttsCache[key];
+        if (clip == null) {
+          final b64 = await backend.synthesize(text, lang);
+          if (b64.isNotEmpty) {
+            clip = base64Decode(b64);
+            _ttsCache[key] = clip;
+          }
+        }
+      } on ApiException catch (_) {
+        _ttsDown = true; // not configured / unavailable → device TTS
+      } catch (_) {
+        // transient synth error — fall through to device TTS this time
+      }
+      // If we have Sarvam audio, play it and RETURN — never also run device TTS
+      // (a playback hiccup must not produce a second, overlapping voice).
+      if (clip != null) {
+        try {
+          await _voice.playClip(clip);
+        } catch (_) {}
+        return;
+      }
+    }
     await _voice.speak(text, lang);
   }
 
@@ -461,6 +502,20 @@ class _KioskScreenState extends State<KioskScreen>
     }
 
     try {
+      // 1) Sarvam realtime streaming via the backend relay (near-real-time, server VAD).
+      if (!_streamSttDown) {
+        final r = await _voice.streamTranscribe(
+          wsUrl: ApiConfig.baseUrl.replaceFirst('http', 'ws'),
+          languageCode: lang,
+          onLevel: level,
+        );
+        if (!r.connected) {
+          _streamSttDown = true; // relay/key unavailable → batch STT for this session
+        } else {
+          return (r.text ?? '').trim();
+        }
+      }
+      // 2) Batch cloud STT (record → /api/stt).
       if (!_cloudSttDown) {
         try {
           final audio = await _voice.recordUtterance(
@@ -524,7 +579,7 @@ class _KioskScreenState extends State<KioskScreen>
       await _say(backend, p.confirm(text), worker.languageCode);
       if (!_alive(token)) return;
 
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, p.confirmSuffix);
       final answer = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       final yn = _yesNo(answer);
@@ -560,7 +615,7 @@ class _KioskScreenState extends State<KioskScreen>
       // Explicit "no" (or still unclear) → start over with a fresh query.
       await _say(backend, p.retry, worker.languageCode);
       if (!_alive(token)) return;
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, p.ask);
       final again = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       if (again.isEmpty) return; // silence → reset to home
@@ -572,16 +627,23 @@ class _KioskScreenState extends State<KioskScreen>
 
   Future<void> _handleStatus(int token, BackendService backend, UserDto worker,
       Prompts p, int? ticketNumber) async {
+    final lang = worker.languageCode;
     var id = ticketNumber;
-    if (id == null) {
-      setStateIfAlive(token, () => _state = _KioskState.listening);
-      await _say(backend, p.ticketPrompt, worker.languageCode);
+    // Ask for the number, and if we can't understand it, re-ask once rather than
+    // dropping the whole conversation (#4). Each attempt parses locally, then
+    // falls back to the LLM's number extraction for natural/compound numbers (#1).
+    var tries = 0;
+    while (id == null && tries < 2 && _alive(token)) {
+      _startListening(token, tries == 0 ? p.ticketPrompt : p.ticketRetry);
+      await _say(backend, tries == 0 ? p.ticketPrompt : p.ticketRetry, lang);
       if (!_alive(token)) return;
-      final said = await _listen(backend, worker.languageCode);
+      final said = await _listen(backend, lang);
       if (!_alive(token)) return;
-      id = parseSpokenTicket(said);
+      if (said.isEmpty) return; // silence → reset to home
+      id = parseSpokenTicket(said) ?? (await _classify(backend, said, lang)).ticketNumber;
+      tries++;
     }
-    if (id == null) return; // didn't catch a number → quietly reset to home
+    if (id == null) return; // still not understood after a retry → reset to home
     setStateIfAlive(token, () => _state = _KioskState.thinking);
     try {
       final req = await backend.requestByTicket(id);
@@ -619,6 +681,14 @@ class _KioskScreenState extends State<KioskScreen>
 
   void setStateIfAlive(int token, VoidCallback fn) {
     if (_alive(token)) setState(fn);
+  }
+
+  /// Enter the listening state, showing [hint] (matches what was just spoken).
+  void _startListening(int token, String hint) {
+    setStateIfAlive(token, () {
+      _listenHint = hint;
+      _state = _KioskState.listening;
+    });
   }
 
   /// Yes / No / unclear from a spoken answer (hi/bn/en). Null = couldn't tell.
@@ -805,13 +875,13 @@ class _KioskScreenState extends State<KioskScreen>
             children: [
               Icon(Icons.mic, color: scheme.secondary),
               const SizedBox(width: 8),
-              Text('Listening…',
+              Text(p.listening,
                   style: theme.textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.w600)),
             ],
           ),
           const SizedBox(height: 10),
-          Text(p.ask,
+          Text(_listenHint.isEmpty ? p.ask : _listenHint,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(color: scheme.outline)),
         ],

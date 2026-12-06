@@ -1,14 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:aawaaz/main.dart';
+import 'package:aawaaz/l10n/prompts.dart';
 
 void main() {
-  testWidgets('Home screen shows the three entry points', (tester) async {
-    await tester.pumpWidget(const AawaazApp());
-
-    expect(find.text('Aawaaz'), findsOneWidget);
-    expect(find.text('Register a request'), findsOneWidget);
-    expect(find.text('Register (new worker)'), findsOneWidget);
-    expect(find.text('Manager'), findsOneWidget);
+  test('Prompts.forLanguage returns localized strings (falls back to English)', () {
+    expect(Prompts.forLanguage('hi-IN').listening, 'सुन रहा हूँ…');
+    expect(Prompts.forLanguage('bn-IN').listening, 'শুনছি…');
+    expect(Prompts.forLanguage('en-IN').listening, 'Listening…');
+    expect(Prompts.forLanguage('xx').listening, 'Listening…');
   });
 }
