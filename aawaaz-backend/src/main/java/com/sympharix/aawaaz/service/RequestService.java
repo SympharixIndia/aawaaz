@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -32,16 +33,20 @@ public class RequestService {
     private final CategoryRepository categories;
     private final TranslationService translation;
     private final ReplyTranslationService replyTranslation;
-    private final ZoneId zone = ZoneId.systemDefault();
+    /** Timezone used to group the dashboard's requests by day (the container runs in UTC;
+     *  without this a ticket raised in the early IST hours lands on the previous day). */
+    private final ZoneId zone;
 
     public RequestService(RequestRepository requests, UserRepository users,
             CategoryRepository categories, TranslationService translation,
-            ReplyTranslationService replyTranslation) {
+            ReplyTranslationService replyTranslation,
+            @Value("${app.timezone:Asia/Kolkata}") String timezone) {
         this.requests = requests;
         this.users = users;
         this.categories = categories;
         this.translation = translation;
         this.replyTranslation = replyTranslation;
+        this.zone = ZoneId.of(timezone);
     }
 
     private static final String ENGLISH = "en-IN";
