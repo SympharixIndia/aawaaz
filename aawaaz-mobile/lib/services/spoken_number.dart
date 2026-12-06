@@ -20,15 +20,15 @@ int? parseSpokenTicket(String input) {
   final digits = text.replaceAll(RegExp(r'[^0-9]'), '');
   if (digits.isNotEmpty) return int.tryParse(digits);
 
-  // 3) Otherwise try digit-by-digit number words.
-  final tokens = text.toLowerCase().split(RegExp(r'[\s,.\-/]+'))
+  // 3) Otherwise pull digit-by-digit number words *out of a sentence*, ignoring
+  //    the surrounding words — e.g. "मेरा टिकट नंबर है एक" → 1, "ticket number one" → 1.
+  //    Note the split set includes the Devanagari danda (।/॥) so "एक।" tokenises cleanly.
+  final tokens = text.toLowerCase().split(RegExp(r'[\s,.।॥?!;:\-/]+'))
     ..removeWhere((t) => t.isEmpty);
-  if (tokens.isEmpty) return null;
   final buf = StringBuffer();
   for (final t in tokens) {
     final d = _wordDigits[t];
-    if (d == null) return null; // an unknown word → give up, use manual entry
-    buf.write(d);
+    if (d != null) buf.write(d); // keep number words, skip everything else
   }
   return buf.isEmpty ? null : int.tryParse(buf.toString());
 }

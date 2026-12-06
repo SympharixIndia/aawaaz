@@ -35,6 +35,14 @@ void main() {
       expect(parseSpokenTicket('দুই চার সাত'), 247);
     });
 
+    test('extracts a number word embedded in a sentence', () {
+      expect(parseSpokenTicket('मेरा टिकट नंबर है एक'), 1);
+      expect(parseSpokenTicket('मेरा टिकट नंबर है एक।'), 1); // trailing danda
+      expect(parseSpokenTicket('ticket number is one'), 1);
+      expect(parseSpokenTicket('আমার টিকিট নম্বর এক'), 1);
+      expect(parseSpokenTicket('टिकट दो चार सात'), 247);
+    });
+
     test('returns null for empty or unparseable', () {
       expect(parseSpokenTicket(''), isNull);
       expect(parseSpokenTicket('hello there'), isNull);
