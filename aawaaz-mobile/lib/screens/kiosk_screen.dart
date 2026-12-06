@@ -572,16 +572,23 @@ class _KioskScreenState extends State<KioskScreen>
 
   Future<void> _handleStatus(int token, BackendService backend, UserDto worker,
       Prompts p, int? ticketNumber) async {
+    final lang = worker.languageCode;
     var id = ticketNumber;
-    if (id == null) {
+    // Ask for the number, and if we can't understand it, re-ask once rather than
+    // dropping the whole conversation (#4). Each attempt parses locally, then
+    // falls back to the LLM's number extraction for natural/compound numbers (#1).
+    var tries = 0;
+    while (id == null && tries < 2 && _alive(token)) {
       setStateIfAlive(token, () => _state = _KioskState.listening);
-      await _say(backend, p.ticketPrompt, worker.languageCode);
+      await _say(backend, tries == 0 ? p.ticketPrompt : p.ticketRetry, lang);
       if (!_alive(token)) return;
-      final said = await _listen(backend, worker.languageCode);
+      final said = await _listen(backend, lang);
       if (!_alive(token)) return;
-      id = parseSpokenTicket(said);
+      if (said.isEmpty) return; // silence → reset to home
+      id = parseSpokenTicket(said) ?? (await _classify(backend, said, lang)).ticketNumber;
+      tries++;
     }
-    if (id == null) return; // didn't catch a number → quietly reset to home
+    if (id == null) return; // still not understood after a retry → reset to home
     setStateIfAlive(token, () => _state = _KioskState.thinking);
     try {
       final req = await backend.requestByTicket(id);
