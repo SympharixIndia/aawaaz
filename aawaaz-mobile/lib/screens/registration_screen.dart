@@ -22,6 +22,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _name = TextEditingController();
   final _pin = TextEditingController();
   final _profession = TextEditingController();
+  final _phoneCode = TextEditingController(text: '+91');
+  final _phone = TextEditingController();
   String _languageCode = supportedLanguages.first.code;
   String? _photoBase64;
   bool _submitting = false;
@@ -32,6 +34,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _name.dispose();
     _pin.dispose();
     _profession.dispose();
+    _phoneCode.dispose();
+    _phone.dispose();
     super.dispose();
   }
 
@@ -60,11 +64,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         password: _pin.text,
         profession: _profession.text.trim().isEmpty ? null : _profession.text.trim(),
         languageCode: _languageCode,
+        phoneCountryCode: _phoneCode.text.trim(),
+        phoneNumber: _phone.text.trim(),
         photoBase64: _photoBase64,
       );
       if (!mounted) return;
-      messenger.showSnackBar(
-          SnackBar(content: Text('Worker ${worker.name} registered.')));
+      final idSuffix =
+          worker.employeeId != null ? ' — ${worker.employeeId}' : '';
+      messenger.showSnackBar(SnackBar(
+          content: Text('Worker ${worker.name} registered$idSuffix.')));
       navigator.pop();
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -121,6 +129,47 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     border: OutlineInputBorder(),
                   ),
                   textInputAction: TextInputAction.next,
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 92,
+                      child: TextFormField(
+                        controller: _phoneCode,
+                        decoration: const InputDecoration(
+                          labelText: 'Code',
+                          border: OutlineInputBorder(),
+                        ),
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
+                        ],
+                        validator: (v) =>
+                            RegExp(r'^\+\d{1,3}$').hasMatch(v?.trim() ?? '')
+                                ? null
+                                : '+91',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Phone number',
+                          helperText: '10 digits',
+                          border: OutlineInputBorder(),
+                        ),
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                        validator: (v) =>
+                            RegExp(r'^\d{10}$').hasMatch(v?.trim() ?? '')
+                                ? null
+                                : 'Enter a 10-digit number',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 TextFormField(

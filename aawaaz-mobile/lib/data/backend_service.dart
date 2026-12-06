@@ -36,6 +36,8 @@ class BackendService {
     required String password,
     String? profession,
     required String languageCode,
+    required String phoneCountryCode,
+    required String phoneNumber,
     String? photoBase64,
   }) async {
     final json = await _api.post('/api/workers', {
@@ -44,6 +46,8 @@ class BackendService {
       'password': password,
       'profession': profession,
       'languageCode': languageCode,
+      'phoneCountryCode': phoneCountryCode,
+      'phoneNumber': phoneNumber,
       'photoBase64': photoBase64,
     });
     return UserDto.fromJson(json as Map<String, dynamic>);
