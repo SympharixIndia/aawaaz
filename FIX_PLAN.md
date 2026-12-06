@@ -129,16 +129,25 @@ domain/glossary system prompt, e.g.:
      nuanced category. Removes ~2–4 s of LLM latency from most turns while keeping the LLM where it
      helps. (Tunable flag: always-LLM vs rule-first.)
 
-**D. Sarvam Streaming STT — biggest step-change, needs verification.**
-   - If Sarvam offers a **real-time / streaming speech-to-text** (WebSocket), stream the mic audio
-     and receive the transcript incrementally with server-side endpointing. This eliminates the
-     record-then-upload delay entirely and stays 100 % Sarvam. **Action: confirm Sarvam's streaming
-     STT endpoint + auth before committing.** If available, it supersedes (A).
+**D. Sarvam Streaming STT — CONFIRMED available; the primary latency fix.**
+   Sarvam offers a realtime STT WebSocket (verified in their docs, Dec 2026):
+   - URL `wss://api.sarvam.ai/speech-to-text-realtime/ws`, model **`saaras:v4`** (default), auth
+     via the same **`api-subscription-key`** header.
+   - Languages include **hi-IN, bn-IN, en-IN**. Audio: **16 kHz, linear16, mono**, base64 chunks
+     (`{"event":"audio_input","audio":"<base64>"}`).
+   - Returns **partial transcripts** (`transcript.partial`) live and `transcript.final`.
+   - **Server-side VAD** (`vad.speech_start` / `vad.speech_end`, tunable `silence_duration_ms`
+     etc.) — this *replaces our fragile −35 dBFS endpointing entirely*.
+   The app streams mic audio as the worker talks; the server detects end-of-speech and returns the
+   final transcript almost immediately. This removes both the "record 20 s then upload" delay and
+   the bad VAD. Stays 100 % Sarvam. **This supersedes (A)** — (A) remains only as the fallback path
+   if the socket can't connect.
 
-**E. Perceived latency.** Switch to the "processing…" (thinking) state the instant recording ends.
+**E. Perceived latency.** Switch to the "processing…" (thinking) state the instant speech ends.
 
-**Recommended order:** A + C first (definite, no external dependency, large impact) → B → then
-evaluate D (streaming) as the final step-change.
+**Recommended order:** **D (streaming STT) is the primary fix** + **C (rule-first intent)** → then
+(B) can fold intent into the stream's final-transcript handler. (A) stays as the offline/fallback
+recording path. (D) also makes the UI wave reactive to live partials.
 
 **Note on TTS.** Prompts are currently spoken with **device TTS** (`flutter_tts`). It isn't part of
 the delay. If the team wants Sarvam TTS for consistency with "Sarvam primary", that's a separate,
@@ -175,13 +184,11 @@ the session. Pairs with #1. **Effort:** S. **Risk:** low.
 
 ## Decisions / verifications needed before building
 
-1. **#3-D Sarvam Streaming STT** — does Sarvam expose a streaming/real-time STT (WebSocket)? If yes,
-   it's the biggest latency win and we prioritise it.
-2. **#3-C intent** — OK to make intent **rule-first** (LLM only when ambiguous / for category) to
-   drop the per-turn LLM hop? Or keep always-LLM?
-3. **#2 reply translation** — confirm using the Sarvam **chat LLM** with a domain prompt for the
-   manager-reply direction (recommended).
-4. **TTS** — stay on device TTS, or move to **Sarvam TTS** (separate from latency)?
+1. **#3-D Sarvam Streaming STT** — ✅ CONFIRMED available (`saaras:v4`, `/speech-to-text-realtime/ws`,
+   server-side VAD). Adopt as the primary latency fix.
+2. **#3-C intent rule-first** — ✅ approved (use the LLM only when rules are unsure / for category).
+3. **#2 reply translation via chat LLM** — pending team confirmation (see explanation).
+4. **TTS device vs Sarvam TTS** — pending team decision (see explanation; separate from latency).
 
 ## Suggested build batches
 
