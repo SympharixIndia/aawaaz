@@ -31,14 +31,17 @@ public class RequestService {
     private final UserRepository users;
     private final CategoryRepository categories;
     private final TranslationService translation;
+    private final ReplyTranslationService replyTranslation;
     private final ZoneId zone = ZoneId.systemDefault();
 
     public RequestService(RequestRepository requests, UserRepository users,
-            CategoryRepository categories, TranslationService translation) {
+            CategoryRepository categories, TranslationService translation,
+            ReplyTranslationService replyTranslation) {
         this.requests = requests;
         this.users = users;
         this.categories = categories;
         this.translation = translation;
+        this.replyTranslation = replyTranslation;
     }
 
     private static final String ENGLISH = "en-IN";
@@ -125,8 +128,10 @@ public class RequestService {
                     .map(User::getLanguageCode)
                     .orElse(managerLang);
             r.setManagerCommentTranslatedLanguage(workerLang);
+            // Domain-aware translation (LLM) so "leave" = holiday, not foliage; plain
+            // translate is the fallback inside replyTranslation.
             r.setManagerCommentTranslated(
-                    translation.translate(req.managerComment(), managerLang, workerLang));
+                    replyTranslation.translate(req.managerComment(), managerLang, workerLang));
 
             r.setCommentedAt(Instant.now());
         }
