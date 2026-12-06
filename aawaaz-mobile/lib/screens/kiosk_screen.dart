@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -82,6 +83,8 @@ class _KioskScreenState extends State<KioskScreen>
   bool _detecting = false; // an ML Kit detect call is in flight
   DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
   bool _cloudSttDown = false; // Sarvam STT not configured → use device STT
+  bool _ttsDown = false; // Sarvam TTS not configured → use device TTS
+  final Map<String, Uint8List> _ttsCache = {}; // synthesised prompts, by "lang|text"
   final ValueNotifier<double> _level = ValueNotifier(0); // mic loudness for the wave
 
   @override
@@ -413,9 +416,32 @@ class _KioskScreenState extends State<KioskScreen>
   /// A single hands-free listen. Prefers Sarvam cloud STT (record → backend →
   /// text); falls back to on-device recognition if STT isn't configured
   /// (remembered) or recording/transcription fails. On silence returns ''.
-  /// Speak a prompt and log it to the backend conversation trace.
+  /// Speak a prompt and log it to the backend conversation trace. Prefers Sarvam
+  /// TTS (cached per prompt); falls back to device TTS if it's unconfigured (503,
+  /// remembered) or a transient error.
   Future<void> _say(BackendService backend, String text, String lang) async {
     unawaited(backend.logEvent('SAY', text));
+    if (!_ttsDown) {
+      try {
+        final key = '$lang|$text';
+        var clip = _ttsCache[key];
+        if (clip == null) {
+          final b64 = await backend.synthesize(text, lang);
+          if (b64.isNotEmpty) {
+            clip = base64Decode(b64);
+            _ttsCache[key] = clip;
+          }
+        }
+        if (clip != null) {
+          await _voice.playClip(clip);
+          return;
+        }
+      } on ApiException catch (_) {
+        _ttsDown = true; // not configured / unavailable → device TTS
+      } catch (_) {
+        // transient — fall through to device TTS this time
+      }
+    }
     await _voice.speak(text, lang);
   }
 

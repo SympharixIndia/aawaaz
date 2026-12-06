@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:record/record.dart';
@@ -15,7 +16,17 @@ class VoiceService {
   final FlutterTts _tts = FlutterTts();
   final SpeechToText _speech = SpeechToText();
   final AudioRecorder _recorder = AudioRecorder();
+  final AudioPlayer _player = AudioPlayer();
   bool _sttInitialized = false;
+
+  /// Plays a synthesised audio clip (Sarvam TTS, WAV bytes); completes when done.
+  Future<void> playClip(Uint8List bytes) async {
+    await _player.stop();
+    await _player.play(BytesSource(bytes));
+    // Wait for playback to finish (bounded — prompts are short).
+    await _player.onPlayerComplete.first
+        .timeout(const Duration(seconds: 20), onTimeout: () {});
+  }
 
   /// flutter_tts uses different speech-rate scales per platform: ~0.5 is normal
   /// on Android, but on the web (SpeechSynthesis API) 0.5 is half-speed and
@@ -31,7 +42,10 @@ class VoiceService {
     await _tts.speak(text);
   }
 
-  Future<void> stopSpeaking() => _tts.stop();
+  Future<void> stopSpeaking() async {
+    await _tts.stop();
+    await _player.stop();
+  }
 
   /// Initializes STT once; returns false if speech recognition is unavailable.
   Future<bool> initStt() async {
@@ -191,5 +205,6 @@ class VoiceService {
     _tts.stop();
     _speech.cancel();
     _recorder.dispose();
+    _player.dispose();
   }
 }

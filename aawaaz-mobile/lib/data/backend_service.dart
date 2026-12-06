@@ -63,6 +63,16 @@ class BackendService {
     }
   }
 
+  /// Text-to-speech (Sarvam, via the backend). Returns base64 WAV audio. Throws
+  /// [ApiException] 503 when TTS isn't configured/available → caller uses device TTS.
+  Future<String> synthesize(String text, String languageCode) async {
+    final json = await _api.post('/api/tts', {
+      'text': text,
+      'languageCode': languageCode,
+    });
+    return ((json as Map<String, dynamic>)['audioBase64'] ?? '').toString();
+  }
+
   /// Cloud speech-to-text (Sarvam, via the backend). Returns the transcript
   /// (possibly empty). Throws [ApiException] 503 when STT isn't configured/available
   /// so the caller can fall back to on-device recognition.
