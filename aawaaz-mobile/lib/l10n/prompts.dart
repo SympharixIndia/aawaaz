@@ -12,6 +12,7 @@ class Prompts {
   final String pending; // "Your request is still pending"
   final String ticketPrompt; // "Please tell me your ticket number"
   final String ticketRetry; // re-asked when the number wasn't caught
+  final String listening; // on-screen 'Listening…' label
   final String registerWithManager; // spoken when a face isn't recognised (kiosk)
   final String noSuchTicket; // spoken when a ticket number isn't found
   final String clarify; // re-prompt when the intent is unclear (kiosk)
@@ -30,6 +31,7 @@ class Prompts {
     required this.pending,
     required this.ticketPrompt,
     required this.ticketRetry,
+    required this.listening,
     required this.registerWithManager,
     required this.noSuchTicket,
     required this.clarify,
@@ -60,6 +62,7 @@ class Prompts {
       ticketPrompt: 'Please tell me your ticket number.',
       ticketRetry:
           "Sorry, I didn't catch the number. Please say your ticket number again.",
+      listening: 'Listening…',
       registerWithManager:
           'Sorry, I could not recognise you. Please ask your manager to register you.',
       noSuchTicket: 'I could not find a request with that number.',
@@ -81,6 +84,7 @@ class Prompts {
       ticketPrompt: 'कृपया अपना टिकट नंबर बताइए।',
       ticketRetry:
           'माफ़ कीजिए, मुझे नंबर समझ नहीं आया। कृपया अपना टिकट नंबर फिर से बताइए।',
+      listening: 'सुन रहा हूँ…',
       registerWithManager:
           'माफ़ कीजिए, मैं आपको पहचान नहीं पाया। कृपया अपने प्रबंधक से पंजीकरण करवाएँ।',
       noSuchTicket: 'मुझे उस नंबर से कोई अनुरोध नहीं मिला।',
@@ -102,6 +106,7 @@ class Prompts {
       ticketPrompt: 'অনুগ্রহ করে আপনার টিকিট নম্বর বলুন।',
       ticketRetry:
           'দুঃখিত, আমি নম্বরটি বুঝতে পারিনি। অনুগ্রহ করে আপনার টিকিট নম্বর আবার বলুন।',
+      listening: 'শুনছি…',
       registerWithManager:
           'দুঃখিত, আমি আপনাকে চিনতে পারিনি। অনুগ্রহ করে আপনার ম্যানেজারকে দিয়ে নিবন্ধন করান।',
       noSuchTicket: 'আমি সেই নম্বরের কোনো অনুরোধ খুঁজে পাইনি।',

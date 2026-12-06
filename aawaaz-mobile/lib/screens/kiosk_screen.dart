@@ -88,6 +88,9 @@ class _KioskScreenState extends State<KioskScreen>
   bool _ttsDown = false; // Sarvam TTS not configured → use device TTS
   final Map<String, Uint8List> _ttsCache = {}; // synthesised prompts, by "lang|text"
   final ValueNotifier<double> _level = ValueNotifier(0); // mic loudness for the wave
+  String _listenHint = ''; // on-screen hint while listening (matches the spoken prompt)
+  int? _lastWorkerId; // for a short re-greet when the same worker returns
+  DateTime _lastGreetAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void initState() {
@@ -363,10 +366,16 @@ class _KioskScreenState extends State<KioskScreen>
       _state = _KioskState.greeting;
     });
     try {
-      await _say(backend, 'Namaste ${worker.name}. ${p.ask}', lang);
+      // #5 Short re-greet if the same worker returns within a couple of minutes.
+      final now = DateTime.now();
+      final repeat = _lastWorkerId == worker.id &&
+          now.difference(_lastGreetAt) < const Duration(minutes: 2);
+      _lastWorkerId = worker.id;
+      _lastGreetAt = now;
+      await _say(backend, repeat ? p.ask : 'Namaste ${worker.name}. ${p.ask}', lang);
       if (!_alive(token)) return;
 
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, p.ask);
       var said = await _listen(backend, lang);
       if (!_alive(token)) return;
       if (said.isEmpty) return; // silence → finally resets to home
@@ -379,7 +388,7 @@ class _KioskScreenState extends State<KioskScreen>
       if (intent.intent == 'UNKNOWN') {
         await _say(backend, p.clarify, lang);
         if (!_alive(token)) return;
-        setStateIfAlive(token, () => _state = _KioskState.listening);
+        _startListening(token, p.ask);
         final retry = await _listen(backend, lang);
         if (!_alive(token)) return;
         if (retry.isEmpty) return;
@@ -398,10 +407,9 @@ class _KioskScreenState extends State<KioskScreen>
       if (intent.intent == 'CHECK_STATUS') {
         await _handleStatus(token, backend, worker, p, intent.ticketNumber);
       } else {
-        final text = (intent.requestText != null && intent.requestText!.trim().isNotEmpty)
-            ? intent.requestText!.trim()
-            : said;
-        await _handleRaise(token, backend, worker, p, text, intent.category);
+        // #6 Confirm and file what the worker actually said (not the LLM's
+        // reworded version); the category still comes from the LLM.
+        await _handleRaise(token, backend, worker, p, said, intent.category);
       }
     } catch (_) {
       // Network/STT hiccup — fall through to reset.
@@ -566,7 +574,7 @@ class _KioskScreenState extends State<KioskScreen>
       await _say(backend, p.confirm(text), worker.languageCode);
       if (!_alive(token)) return;
 
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, p.confirmSuffix);
       final answer = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       final yn = _yesNo(answer);
@@ -602,7 +610,7 @@ class _KioskScreenState extends State<KioskScreen>
       // Explicit "no" (or still unclear) → start over with a fresh query.
       await _say(backend, p.retry, worker.languageCode);
       if (!_alive(token)) return;
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, p.ask);
       final again = await _listen(backend, worker.languageCode);
       if (!_alive(token)) return;
       if (again.isEmpty) return; // silence → reset to home
@@ -621,7 +629,7 @@ class _KioskScreenState extends State<KioskScreen>
     // falls back to the LLM's number extraction for natural/compound numbers (#1).
     var tries = 0;
     while (id == null && tries < 2 && _alive(token)) {
-      setStateIfAlive(token, () => _state = _KioskState.listening);
+      _startListening(token, tries == 0 ? p.ticketPrompt : p.ticketRetry);
       await _say(backend, tries == 0 ? p.ticketPrompt : p.ticketRetry, lang);
       if (!_alive(token)) return;
       final said = await _listen(backend, lang);
@@ -668,6 +676,14 @@ class _KioskScreenState extends State<KioskScreen>
 
   void setStateIfAlive(int token, VoidCallback fn) {
     if (_alive(token)) setState(fn);
+  }
+
+  /// Enter the listening state, showing [hint] (matches what was just spoken).
+  void _startListening(int token, String hint) {
+    setStateIfAlive(token, () {
+      _listenHint = hint;
+      _state = _KioskState.listening;
+    });
   }
 
   /// Yes / No / unclear from a spoken answer (hi/bn/en). Null = couldn't tell.
@@ -854,13 +870,13 @@ class _KioskScreenState extends State<KioskScreen>
             children: [
               Icon(Icons.mic, color: scheme.secondary),
               const SizedBox(width: 8),
-              Text('Listening…',
+              Text(p.listening,
                   style: theme.textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.w600)),
             ],
           ),
           const SizedBox(height: 10),
-          Text(p.ask,
+          Text(_listenHint.isEmpty ? p.ask : _listenHint,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(color: scheme.outline)),
         ],
