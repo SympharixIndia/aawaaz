@@ -34,6 +34,9 @@ class AawaazApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: aawaazTheme(Brightness.light),
       darkTheme: aawaazTheme(Brightness.dark),
+      // Force light theme: the kiosk is a public screen and the logo/brand read
+      // best on a light background, regardless of the device's system setting.
+      themeMode: ThemeMode.light,
       navigatorObservers: [routeObserver],
       home: const KioskScreen(),
     );
