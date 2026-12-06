@@ -22,14 +22,24 @@ class VoiceService {
   final AudioPlayer _player = AudioPlayer();
   bool _sttInitialized = false;
 
-  /// Plays a synthesised audio clip (Sarvam TTS, WAV bytes); completes when done.
+  /// Plays a synthesised audio clip (Sarvam TTS, WAV bytes) and completes only
+  /// when playback actually finishes. Plays from a temp file (more reliable on
+  /// Android than in-memory bytes) and subscribes to completion *before* play so
+  /// the event is never missed.
   Future<void> playClip(Uint8List bytes) async {
     await _tts.stop(); // never overlap with device TTS
     await _player.stop();
-    await _player.play(BytesSource(bytes));
-    // Wait for playback to finish (bounded — prompts are short).
-    await _player.onPlayerComplete.first
-        .timeout(const Duration(seconds: 20), onTimeout: () {});
+    final path =
+        '${Directory.systemTemp.path}/aawaaz_tts_${DateTime.now().millisecondsSinceEpoch}.wav';
+    final file = File(path);
+    await file.writeAsBytes(bytes, flush: true);
+    try {
+      final done = _player.onPlayerComplete.first; // subscribe before play
+      await _player.play(DeviceFileSource(path));
+      await done.timeout(const Duration(seconds: 25), onTimeout: () {});
+    } finally {
+      unawaited(file.delete().catchError((_) => file));
+    }
   }
 
   /// flutter_tts uses different speech-rate scales per platform: ~0.5 is normal
