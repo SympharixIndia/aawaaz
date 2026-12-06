@@ -70,6 +70,9 @@ class _ManagerLoginScreenState extends State<ManagerLoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Image.asset('assets/branding/aawaaz-logo.png',
+                    height: 72, fit: BoxFit.contain),
+                const SizedBox(height: 32),
                 TextFormField(
                   controller: _username,
                   decoration: const InputDecoration(
