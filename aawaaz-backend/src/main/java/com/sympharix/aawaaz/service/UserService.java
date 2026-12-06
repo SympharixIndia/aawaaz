@@ -45,11 +45,16 @@ public class UserService {
         worker.setUserType(UserType.WORKER);
         worker.setProfession(req.profession() == null ? null : req.profession().trim());
         worker.setLanguageCode(req.languageCode());
+        worker.setPhoneCountryCode(req.phoneCountryCode().trim());
+        worker.setPhoneNumber(req.phoneNumber().trim());
 
         if (req.photoBase64() != null && !req.photoBase64().isBlank()) {
             worker.setFaceEmbedding(FaceService.toCsv(enrolFace(req.photoBase64())));
         }
-        return users.save(worker);
+        // Save first so IDENTITY assigns the id, then derive the Employee ID from it.
+        User saved = users.save(worker);
+        saved.setEmployeeId(String.format("EMP%04d", saved.getId()));
+        return users.save(saved);
     }
 
     /**

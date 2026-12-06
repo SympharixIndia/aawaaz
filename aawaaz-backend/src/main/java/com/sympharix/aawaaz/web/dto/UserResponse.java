@@ -10,11 +10,15 @@ public record UserResponse(
         String name,
         UserType userType,
         String profession,
-        String languageCode) {
+        String languageCode,
+        String employeeId,
+        String phoneCountryCode,
+        String phoneNumber) {
 
     public static UserResponse from(User u) {
         return new UserResponse(
                 u.getId(), u.getUsername(), u.getName(),
-                u.getUserType(), u.getProfession(), u.getLanguageCode());
+                u.getUserType(), u.getProfession(), u.getLanguageCode(),
+                u.getEmployeeId(), u.getPhoneCountryCode(), u.getPhoneNumber());
     }
 }

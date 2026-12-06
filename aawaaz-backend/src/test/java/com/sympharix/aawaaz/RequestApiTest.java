@@ -32,7 +32,8 @@ class RequestApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"name\":\"W\","
                                 + "\"password\":\"1234\",\"profession\":\"operator\","
-                                + "\"languageCode\":\"hi-IN\"}"))
+                                + "\"languageCode\":\"hi-IN\","
+                                + "\"phoneCountryCode\":\"+91\",\"phoneNumber\":\"9876543210\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
