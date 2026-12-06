@@ -8,6 +8,9 @@ import '../models/query.dart';
 import '../ui/formatting.dart';
 import 'category_priorities_screen.dart';
 
+/// Dashboard status filter. Pending = open + in-progress (not resolved).
+enum _Filter { all, pending, resolved }
+
 /// Manager dashboard: the selected day's requests (backend-sorted by priority),
 /// with per-request comment + status editing.
 class ManagerDashboardScreen extends StatefulWidget {
@@ -24,7 +27,24 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   bool _loading = true;
   String? _error;
   List<RequestDto> _items = [];
+  _Filter _filter = _Filter.all;
   bool _started = false;
+
+  int _countFor(_Filter f) => switch (f) {
+        _Filter.all => _items.length,
+        _Filter.pending =>
+          _items.where((r) => r.status != QueryStatus.resolved).length,
+        _Filter.resolved =>
+          _items.where((r) => r.status == QueryStatus.resolved).length,
+      };
+
+  List<RequestDto> get _filtered => switch (_filter) {
+        _Filter.all => _items,
+        _Filter.pending =>
+          _items.where((r) => r.status != QueryStatus.resolved).toList(),
+        _Filter.resolved =>
+          _items.where((r) => r.status == QueryStatus.resolved).toList(),
+      };
 
   @override
   void didChangeDependencies() {
@@ -104,8 +124,33 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
               ],
             ),
           ),
+          if (!_loading && _error == null) _buildFilters(context),
           Expanded(child: _buildBody()),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFilters(BuildContext context) {
+    Widget chip(_Filter f, String label) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            label: Text('$label (${_countFor(f)})'),
+            selected: _filter == f,
+            onSelected: (_) => setState(() => _filter = f),
+          ),
+        );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Wrap(
+          children: [
+            chip(_Filter.all, 'All'),
+            chip(_Filter.pending, 'Pending'),
+            chip(_Filter.resolved, 'Resolved'),
+          ],
+        ),
       ),
     );
   }
@@ -117,12 +162,15 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     if (_error != null) {
       return _ErrorView(message: _error!, onRetry: _load);
     }
-    if (_items.isEmpty) {
+    final items = _filtered;
+    if (items.isEmpty) {
+      final what =
+          _filter == _Filter.all ? 'requests' : '${_filter.name} requests';
       return RefreshIndicator(
         onRefresh: _load,
-        child: ListView(children: const [
-          SizedBox(height: 240),
-          Center(child: Text('No requests for this day.')),
+        child: ListView(children: [
+          const SizedBox(height: 240),
+          Center(child: Text('No $what for this day.')),
         ]),
       );
     }
@@ -130,10 +178,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       onRefresh: _load,
       child: ListView.builder(
         padding: const EdgeInsets.only(bottom: 24),
-        itemCount: _items.length,
+        itemCount: items.length,
         itemBuilder: (context, i) => _RequestCard(
-          request: _items[i],
-          onEdit: () => _editComment(_items[i]),
+          request: items[i],
+          onEdit: () => _editComment(items[i]),
         ),
       ),
     );
@@ -154,6 +202,13 @@ class _RequestCard extends StatelessWidget {
   final RequestDto request;
   final VoidCallback onEdit;
   const _RequestCard({required this.request, required this.onEdit});
+
+  /// "EMP0007   ·   +91 9876543210" — whichever parts are present.
+  String _who(RequestDto r) => [
+        if (r.workerEmployeeId != null) r.workerEmployeeId!,
+        if (r.workerPhoneNumber != null)
+          '${r.workerPhoneCountryCode ?? ''} ${r.workerPhoneNumber}'.trim(),
+      ].join('   ·   ');
 
   @override
   Widget build(BuildContext context) {
@@ -189,6 +244,11 @@ class _RequestCard extends StatelessWidget {
                         style: TextStyle(color: scheme.outline, fontSize: 12)),
                 ],
               ),
+              if (_who(request).isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(_who(request),
+                    style: TextStyle(color: scheme.outline, fontSize: 12.5)),
+              ],
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
