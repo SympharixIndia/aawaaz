@@ -432,9 +432,10 @@ class _KioskScreenState extends State<KioskScreen>
   Future<void> _say(BackendService backend, String text, String lang) async {
     unawaited(backend.logEvent('SAY', text));
     if (!_ttsDown) {
+      Uint8List? clip;
       try {
         final key = '$lang|$text';
-        var clip = _ttsCache[key];
+        clip = _ttsCache[key];
         if (clip == null) {
           final b64 = await backend.synthesize(text, lang);
           if (b64.isNotEmpty) {
@@ -442,14 +443,18 @@ class _KioskScreenState extends State<KioskScreen>
             _ttsCache[key] = clip;
           }
         }
-        if (clip != null) {
-          await _voice.playClip(clip);
-          return;
-        }
       } on ApiException catch (_) {
         _ttsDown = true; // not configured / unavailable → device TTS
       } catch (_) {
-        // transient — fall through to device TTS this time
+        // transient synth error — fall through to device TTS this time
+      }
+      // If we have Sarvam audio, play it and RETURN — never also run device TTS
+      // (a playback hiccup must not produce a second, overlapping voice).
+      if (clip != null) {
+        try {
+          await _voice.playClip(clip);
+        } catch (_) {}
+        return;
       }
     }
     await _voice.speak(text, lang);

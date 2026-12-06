@@ -24,6 +24,7 @@ class VoiceService {
 
   /// Plays a synthesised audio clip (Sarvam TTS, WAV bytes); completes when done.
   Future<void> playClip(Uint8List bytes) async {
+    await _tts.stop(); // never overlap with device TTS
     await _player.stop();
     await _player.play(BytesSource(bytes));
     // Wait for playback to finish (bounded — prompts are short).
@@ -38,6 +39,7 @@ class VoiceService {
 
   /// Speaks [text] in [languageCode] and completes when playback finishes.
   Future<void> speak(String text, String languageCode) async {
+    await _player.stop(); // never overlap with a Sarvam clip
     await _tts.setLanguage(languageCode);
     await _tts.setSpeechRate(_speechRate);
     await _tts.setVolume(1.0);
