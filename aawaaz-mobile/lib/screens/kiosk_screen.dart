@@ -8,7 +8,6 @@ import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
-import '../constants.dart';
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
 import '../l10n/prompts.dart';
@@ -797,13 +796,14 @@ class _KioskScreenState extends State<KioskScreen>
         children: [
           SizedBox(
             height: 120,
-            child: Center(child: VoiceWave(level: _level, color: scheme.primary)),
+            child:
+                Center(child: VoiceWave(level: _level, color: scheme.secondary)),
           ),
           const SizedBox(height: 28),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.mic, color: scheme.primary),
+              Icon(Icons.mic, color: scheme.secondary),
               const SizedBox(width: 8),
               Text('Listening…',
                   style: theme.textTheme.titleLarge
@@ -844,12 +844,8 @@ class _KioskScreenState extends State<KioskScreen>
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(AppConstants.appName,
-            style: theme.textTheme.headlineSmall
-                ?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 6),
-        Text("Every worker's voice, on record",
-            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.outline)),
+        Image.asset('assets/branding/aawaaz-logo.png',
+            height: 90, fit: BoxFit.contain),
         const SizedBox(height: 28),
         if (controller != null && controller.value.isInitialized)
           ScanPulse(
