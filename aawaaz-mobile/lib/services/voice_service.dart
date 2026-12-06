@@ -23,9 +23,10 @@ class VoiceService {
   bool _sttInitialized = false;
 
   /// Plays a synthesised audio clip (Sarvam TTS, WAV bytes) and completes only
-  /// when playback actually finishes. Plays from a temp file (more reliable on
-  /// Android than in-memory bytes) and subscribes to completion *before* play so
-  /// the event is never missed.
+  /// after the clip's *full duration*. We don't rely on the player's completion
+  /// event (which fires early on some Android builds, cutting the prompt off when
+  /// the mic opens next); instead we compute the duration from the WAV header and
+  /// wait that long, playing from a temp file (reliable on Android).
   Future<void> playClip(Uint8List bytes) async {
     await _tts.stop(); // never overlap with device TTS
     await _player.stop();
@@ -34,11 +35,27 @@ class VoiceService {
     final file = File(path);
     await file.writeAsBytes(bytes, flush: true);
     try {
-      final done = _player.onPlayerComplete.first; // subscribe before play
       await _player.play(DeviceFileSource(path));
-      await done.timeout(const Duration(seconds: 25), onTimeout: () {});
+      await Future.delayed(_wavDuration(bytes) + const Duration(milliseconds: 250));
     } finally {
+      try {
+        await _player.stop();
+      } catch (_) {}
       unawaited(file.delete().catchError((_) => file));
+    }
+  }
+
+  /// Playback duration of a PCM WAV, from its header (byteRate at offset 28).
+  Duration _wavDuration(Uint8List bytes) {
+    try {
+      if (bytes.length <= 44) return const Duration(seconds: 2);
+      final bd = ByteData.sublistView(bytes);
+      final byteRate = bd.getUint32(28, Endian.little);
+      if (byteRate <= 0) return const Duration(seconds: 2);
+      final ms = ((bytes.length - 44) * 1000 / byteRate).round();
+      return Duration(milliseconds: ms.clamp(400, 20000));
+    } catch (_) {
+      return const Duration(seconds: 2);
     }
   }
 
