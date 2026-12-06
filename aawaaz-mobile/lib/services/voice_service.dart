@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -153,9 +154,9 @@ class VoiceService {
   /// back to on-device STT.
   Future<Uint8List?> recordUtterance({
     Duration maxDuration = const Duration(seconds: 12),
-    Duration pauseFor = const Duration(seconds: 2),
+    Duration pauseFor = const Duration(seconds: 1),
     Duration noSpeechTimeout = const Duration(seconds: 6),
-    double loudnessDb = -35,
+    double marginDb = 12, // speech must exceed the measured noise floor by this much
     void Function(double level)? onLevel,
   }) async {
     try {
@@ -171,15 +172,27 @@ class VoiceService {
         path: path,
       );
       final start = DateTime.now();
+      final calibrateUntil = start.add(const Duration(milliseconds: 400));
+      double? noiseFloor; // measured room level (dBFS), so endpointing isn't a fixed guess
       var spoke = false;
       var lastLoud = start;
       await for (final amp
-          in _recorder.onAmplitudeChanged(const Duration(milliseconds: 200))) {
+          in _recorder.onAmplitudeChanged(const Duration(milliseconds: 150))) {
         final now = DateTime.now();
         final elapsed = now.difference(start);
         // Map dBFS (~-45 quiet .. 0 loud) to 0..1 for the UI wave.
         onLevel?.call(((amp.current + 45) / 45).clamp(0.0, 1.0));
-        if (amp.current > loudnessDb) {
+
+        // Calibrate the noise floor from the first ~400ms, then detect speech as
+        // "noise floor + margin" and end ~pauseFor after it drops back. This stops
+        // promptly after the worker finishes instead of running to maxDuration.
+        if (now.isBefore(calibrateUntil)) {
+          noiseFloor =
+              noiseFloor == null ? amp.current : math.max(noiseFloor, amp.current);
+          continue;
+        }
+        final threshold = (noiseFloor ?? -40) + marginDb;
+        if (amp.current > threshold) {
           spoke = true;
           lastLoud = now;
         }

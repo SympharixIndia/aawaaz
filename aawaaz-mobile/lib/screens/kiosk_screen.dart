@@ -44,8 +44,8 @@ const _scanInterval = Duration(milliseconds: 1500);
 const _unknownCooldown = Duration(seconds: 6);
 const _resultLinger = Duration(seconds: 6); // show a result before scanning again
 const _silenceLinger = Duration(milliseconds: 1200); // quick return home on silence
-const _listenFor = Duration(seconds: 20); // max length of a spoken query (generous)
-const _pauseFor = Duration(milliseconds: 1500); // trailing silence that ends a turn
+const _listenFor = Duration(seconds: 12); // hard cap on a spoken query
+const _pauseFor = Duration(milliseconds: 1200); // trailing silence that ends a turn
 const _noSpeechTimeout = Duration(seconds: 5); // bail if they never start speaking
 
 class KioskScreen extends StatefulWidget {
