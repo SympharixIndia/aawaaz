@@ -5,12 +5,16 @@ import java.time.Instant;
 import com.sympharix.aawaaz.domain.Request;
 import com.sympharix.aawaaz.domain.RequestStatus;
 import com.sympharix.aawaaz.domain.Urgency;
+import com.sympharix.aawaaz.domain.User;
 
 /** Public view of a request — carries both the verbatim and manager-language text. */
 public record RequestResponse(
         Long id,
         Long workerId,
         String workerName,
+        String workerEmployeeId,
+        String workerPhoneCountryCode,
+        String workerPhoneNumber,
         String originalText,
         String originalLanguage,
         String translatedText,
@@ -26,9 +30,14 @@ public record RequestResponse(
         Instant createdAt,
         Instant updatedAt) {
 
-    public static RequestResponse from(Request r, String workerName) {
+    /** {@code worker} may be null if the worker row is missing. */
+    public static RequestResponse from(Request r, User worker) {
         return new RequestResponse(
-                r.getId(), r.getWorkerId(), workerName,
+                r.getId(), r.getWorkerId(),
+                worker == null ? null : worker.getName(),
+                worker == null ? null : worker.getEmployeeId(),
+                worker == null ? null : worker.getPhoneCountryCode(),
+                worker == null ? null : worker.getPhoneNumber(),
                 r.getOriginalText(), r.getOriginalLanguage(),
                 r.getTranslatedText(), r.getTranslatedLanguage(),
                 r.getCategoryKey(), r.getUrgency(), r.getStatus(),
