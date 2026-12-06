@@ -8,6 +8,9 @@ import '../models/query.dart';
 import '../ui/formatting.dart';
 import 'category_priorities_screen.dart';
 
+/// Dashboard status filter. Pending = open + in-progress (not resolved).
+enum _Filter { all, pending, resolved }
+
 /// Manager dashboard: the selected day's requests (backend-sorted by priority),
 /// with per-request comment + status editing.
 class ManagerDashboardScreen extends StatefulWidget {
@@ -24,7 +27,24 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   bool _loading = true;
   String? _error;
   List<RequestDto> _items = [];
+  _Filter _filter = _Filter.all;
   bool _started = false;
+
+  int _countFor(_Filter f) => switch (f) {
+        _Filter.all => _items.length,
+        _Filter.pending =>
+          _items.where((r) => r.status != QueryStatus.resolved).length,
+        _Filter.resolved =>
+          _items.where((r) => r.status == QueryStatus.resolved).length,
+      };
+
+  List<RequestDto> get _filtered => switch (_filter) {
+        _Filter.all => _items,
+        _Filter.pending =>
+          _items.where((r) => r.status != QueryStatus.resolved).toList(),
+        _Filter.resolved =>
+          _items.where((r) => r.status == QueryStatus.resolved).toList(),
+      };
 
   @override
   void didChangeDependencies() {
@@ -95,8 +115,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Row(
               children: [
-                Text(dateGroupLabel(_date),
-                    style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  '${dateGroupLabel(_date)}  ·  ${_items.length} ${_items.length == 1 ? 'request' : 'requests'}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const Spacer(),
                 IconButton(
                     onPressed: _loading ? null : _load,
@@ -104,8 +126,33 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
               ],
             ),
           ),
+          if (!_loading && _error == null) _buildFilters(context),
           Expanded(child: _buildBody()),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFilters(BuildContext context) {
+    Widget chip(_Filter f, String label) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            label: Text('$label (${_countFor(f)})'),
+            selected: _filter == f,
+            onSelected: (_) => setState(() => _filter = f),
+          ),
+        );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Wrap(
+          children: [
+            chip(_Filter.all, 'All'),
+            chip(_Filter.pending, 'Pending'),
+            chip(_Filter.resolved, 'Resolved'),
+          ],
+        ),
       ),
     );
   }
@@ -117,12 +164,21 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     if (_error != null) {
       return _ErrorView(message: _error!, onRetry: _load);
     }
-    if (_items.isEmpty) {
+    final items = _filtered;
+    if (items.isEmpty) {
+      final what =
+          _filter == _Filter.all ? 'requests' : '${_filter.name} requests';
+      final scheme = Theme.of(context).colorScheme;
       return RefreshIndicator(
         onRefresh: _load,
-        child: ListView(children: const [
-          SizedBox(height: 240),
-          Center(child: Text('No requests for this day.')),
+        child: ListView(children: [
+          const SizedBox(height: 160),
+          Icon(Icons.inbox_outlined, size: 56, color: scheme.outline),
+          const SizedBox(height: 12),
+          Center(
+            child: Text('No $what for this day.',
+                style: TextStyle(color: scheme.outline)),
+          ),
         ]),
       );
     }
@@ -130,10 +186,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       onRefresh: _load,
       child: ListView.builder(
         padding: const EdgeInsets.only(bottom: 24),
-        itemCount: _items.length,
+        itemCount: items.length,
         itemBuilder: (context, i) => _RequestCard(
-          request: _items[i],
-          onEdit: () => _editComment(_items[i]),
+          request: items[i],
+          onEdit: () => _editComment(items[i]),
         ),
       ),
     );
@@ -155,12 +211,20 @@ class _RequestCard extends StatelessWidget {
   final VoidCallback onEdit;
   const _RequestCard({required this.request, required this.onEdit});
 
+  /// "EMP0007   ·   +91 9876543210" — whichever parts are present.
+  String _who(RequestDto r) => [
+        if (r.workerEmployeeId != null) r.workerEmployeeId!,
+        if (r.workerPhoneNumber != null)
+          '${r.workerPhoneCountryCode ?? ''} ${r.workerPhoneNumber}'.trim(),
+      ].join('   ·   ');
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = (request.translatedText?.isNotEmpty ?? false)
         ? request.translatedText!
         : request.originalText;
+    final uColor = urgencyColor(request.urgency, scheme);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -168,30 +232,44 @@ class _RequestCard extends StatelessWidget {
         onTap: onEdit,
         child: Container(
           decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(
-                  color: urgencyColor(request.urgency, scheme), width: 6),
-            ),
+            border: Border(left: BorderSide(color: uColor, width: 6)),
           ),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Ticket + worker ... status pill
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(
-                        '#${request.id} · ${request.workerName ?? 'Worker #${request.workerId}'}',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '#${request.id}  ${request.workerName ?? 'Worker #${request.workerId}'}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                        if (_who(request).isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(_who(request),
+                              style: TextStyle(
+                                  color: scheme.outline, fontSize: 12.5)),
+                        ],
+                      ],
+                    ),
                   ),
-                  if (request.createdAt != null)
-                    Text(timeLabel(request.createdAt!.toLocal()),
-                        style: TextStyle(color: scheme.outline, fontSize: 12)),
+                  const SizedBox(width: 8),
+                  _StatusPill(status: request.status),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
+              // Category · urgency · time
               Wrap(
                 spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Chip(
                     avatar: Icon(categoryIcon(request.categoryKey), size: 18),
@@ -201,21 +279,19 @@ class _RequestCard extends StatelessWidget {
                   Chip(
                     label: Text(urgencyLabel(request.urgency)),
                     visualDensity: VisualDensity.compact,
-                    side: BorderSide(color: urgencyColor(request.urgency, scheme)),
-                    labelStyle:
-                        TextStyle(color: urgencyColor(request.urgency, scheme)),
+                    side: BorderSide(color: uColor),
+                    labelStyle: TextStyle(color: uColor),
                     backgroundColor: Colors.transparent,
                   ),
-                  Chip(
-                    label: Text(statusLabel(request.status)),
-                    visualDensity: VisualDensity.compact,
-                  ),
+                  if (request.createdAt != null)
+                    Text(timeLabel(request.createdAt!.toLocal()),
+                        style: TextStyle(color: scheme.outline, fontSize: 12)),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(text),
+              const SizedBox(height: 10),
+              Text(text, style: const TextStyle(fontSize: 15)),
               if (request.managerComment?.isNotEmpty ?? false) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
@@ -232,9 +308,45 @@ class _RequestCard extends StatelessWidget {
                   ),
                 ),
               ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_note, size: 20),
+                  label: const Text('Reply / update'),
+                ),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A small coloured pill showing a request's status at a glance.
+class _StatusPill extends StatelessWidget {
+  final QueryStatus status;
+  const _StatusPill({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = statusColor(status, Theme.of(context).colorScheme);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(statusIcon(status), size: 15, color: c),
+          const SizedBox(width: 5),
+          Text(statusLabel(status),
+              style: TextStyle(
+                  color: c, fontWeight: FontWeight.w600, fontSize: 12.5)),
+        ],
       ),
     );
   }

@@ -1,5 +1,6 @@
 package com.sympharix.aawaaz;
 
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -44,11 +45,14 @@ class AuthRegistrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"username":"ravi","name":"Ravi","password":"1234",
-                                 "profession":"operator","languageCode":"hi-IN"}"""))
+                                 "profession":"operator","languageCode":"hi-IN",
+                                 "phoneCountryCode":"+91","phoneNumber":"9876543210"}"""))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNumber())
                 .andExpect(jsonPath("$.userType").value("WORKER"))
-                .andExpect(jsonPath("$.profession").value("operator"));
+                .andExpect(jsonPath("$.profession").value("operator"))
+                .andExpect(jsonPath("$.employeeId", startsWith("EMP")))
+                .andExpect(jsonPath("$.phoneNumber").value("9876543210"));
 
         mvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -61,7 +65,8 @@ class AuthRegistrationTest {
     void duplicateUsernameIsConflict() throws Exception {
         String body = """
                 {"username":"dup","name":"Dup","password":"1234",
-                 "profession":"helper","languageCode":"en-IN"}""";
+                 "profession":"helper","languageCode":"en-IN",
+                 "phoneCountryCode":"+91","phoneNumber":"9876500000"}""";
         mvc.perform(post("/api/workers").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated());
         mvc.perform(post("/api/workers").contentType(MediaType.APPLICATION_JSON).content(body))

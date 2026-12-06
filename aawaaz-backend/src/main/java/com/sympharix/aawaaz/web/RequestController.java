@@ -80,18 +80,18 @@ public class RequestController {
     // --- DTO mapping with worker-name resolution ---
 
     private RequestResponse toDto(Request r) {
-        final String name = users.findById(r.getWorkerId()).map(User::getName).orElse(null);
-        return RequestResponse.from(r, name);
+        final User worker = users.findById(r.getWorkerId()).orElse(null);
+        return RequestResponse.from(r, worker);
     }
 
-    /** Batches the worker-name lookup to avoid N+1 for the listing. */
+    /** Batches the worker lookup to avoid N+1 for the listing. */
     private List<RequestResponse> toDtos(List<Request> requests) {
         final List<Long> workerIds =
                 requests.stream().map(Request::getWorkerId).distinct().toList();
-        final Map<Long, String> names = users.findAllById(workerIds).stream()
-                .collect(Collectors.toMap(User::getId, User::getName));
+        final Map<Long, User> byId = users.findAllById(workerIds).stream()
+                .collect(Collectors.toMap(User::getId, u -> u));
         return requests.stream()
-                .map(r -> RequestResponse.from(r, names.get(r.getWorkerId())))
+                .map(r -> RequestResponse.from(r, byId.get(r.getWorkerId())))
                 .toList();
     }
 }

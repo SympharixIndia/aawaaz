@@ -7,6 +7,9 @@ class RequestDto {
   final int id;
   final int workerId;
   final String? workerName;
+  final String? workerEmployeeId;
+  final String? workerPhoneCountryCode;
+  final String? workerPhoneNumber;
   final String originalText;
   final String originalLanguage;
   final String? translatedText;
@@ -26,6 +29,9 @@ class RequestDto {
     required this.id,
     required this.workerId,
     required this.workerName,
+    this.workerEmployeeId,
+    this.workerPhoneCountryCode,
+    this.workerPhoneNumber,
     required this.originalText,
     required this.originalLanguage,
     required this.translatedText,
@@ -52,6 +58,9 @@ class RequestDto {
         id: (j['id'] as num).toInt(),
         workerId: (j['workerId'] as num).toInt(),
         workerName: j['workerName'] as String?,
+        workerEmployeeId: j['workerEmployeeId'] as String?,
+        workerPhoneCountryCode: j['workerPhoneCountryCode'] as String?,
+        workerPhoneNumber: j['workerPhoneNumber'] as String?,
         originalText: j['originalText'] as String,
         originalLanguage: j['originalLanguage'] as String,
         translatedText: j['translatedText'] as String?,

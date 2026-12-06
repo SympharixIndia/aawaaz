@@ -1,5 +1,6 @@
 package com.sympharix.aawaaz;
 
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -32,7 +33,8 @@ class RequestApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + username + "\",\"name\":\"W\","
                                 + "\"password\":\"1234\",\"profession\":\"operator\","
-                                + "\"languageCode\":\"hi-IN\"}"))
+                                + "\"languageCode\":\"hi-IN\","
+                                + "\"phoneCountryCode\":\"+91\",\"phoneNumber\":\"9876543210\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.id")).longValue();
@@ -142,6 +144,8 @@ class RequestApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value((int) reqId))
                 .andExpect(jsonPath("$.workerName").value("W"))
+                .andExpect(jsonPath("$.workerEmployeeId", startsWith("EMP")))
+                .andExpect(jsonPath("$.workerPhoneNumber").value("9876543210"))
                 .andExpect(jsonPath("$.categoryKey").value("leave"))
                 .andExpect(jsonPath("$.status").value("OPEN"));
     }

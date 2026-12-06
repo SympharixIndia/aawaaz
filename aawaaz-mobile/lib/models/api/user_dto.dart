@@ -6,6 +6,9 @@ class UserDto {
   final String userType; // "MANAGER" | "WORKER"
   final String? profession;
   final String languageCode;
+  final String? employeeId; // e.g. EMP0007 (workers only)
+  final String? phoneCountryCode; // e.g. +91
+  final String? phoneNumber;
 
   UserDto({
     required this.id,
@@ -14,6 +17,9 @@ class UserDto {
     required this.userType,
     required this.profession,
     required this.languageCode,
+    this.employeeId,
+    this.phoneCountryCode,
+    this.phoneNumber,
   });
 
   bool get isManager => userType == 'MANAGER';
@@ -25,5 +31,8 @@ class UserDto {
         userType: j['userType'] as String,
         profession: j['profession'] as String?,
         languageCode: j['languageCode'] as String,
+        employeeId: j['employeeId'] as String?,
+        phoneCountryCode: j['phoneCountryCode'] as String?,
+        phoneNumber: j['phoneNumber'] as String?,
       );
 }
