@@ -87,10 +87,19 @@ public class IntentService {
         this.mapper = mapper;
     }
 
-    /** Classify {@code text}. Tries the LLM (if a key is set), else/on failure uses rules. */
+    /**
+     * Classify {@code text}, <b>rule-first</b> for speed: the instant keyword/number classifier
+     * decides the intent. A <b>status check</b> returns immediately (no LLM round-trip). A
+     * <b>request</b> then uses the LLM for the category + cleaned text when a key is set; on no
+     * key / LLM failure it returns the rule result (the app categorises on-device).
+     */
     public IntentResponse classify(String text, String languageCode) {
         if (text == null || text.isBlank()) {
             return IntentResponse.unknown();
+        }
+        IntentResponse rules = classifyByRules(text);
+        if (IntentResponse.CHECK_STATUS.equals(rules.intent())) {
+            return rules; // status checks don't need the LLM
         }
         if (!apiKey.isBlank()) {
             IntentResponse llm = classifyByLlm(text);
@@ -98,7 +107,7 @@ public class IntentService {
                 return llm;
             }
         }
-        return classifyByRules(text);
+        return rules;
     }
 
     // --- LLM path -----------------------------------------------------------------------------
