@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
+import '../config/api_config.dart';
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
 import '../l10n/prompts.dart';
@@ -82,7 +83,8 @@ class _KioskScreenState extends State<KioskScreen>
   bool _streaming = false; // camera image stream running
   bool _detecting = false; // an ML Kit detect call is in flight
   DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _cloudSttDown = false; // Sarvam STT not configured → use device STT
+  bool _streamSttDown = false; // Sarvam realtime relay unavailable → batch STT
+  bool _cloudSttDown = false; // Sarvam batch STT not configured → use device STT
   bool _ttsDown = false; // Sarvam TTS not configured → use device TTS
   final Map<String, Uint8List> _ttsCache = {}; // synthesised prompts, by "lang|text"
   final ValueNotifier<double> _level = ValueNotifier(0); // mic loudness for the wave
@@ -487,6 +489,20 @@ class _KioskScreenState extends State<KioskScreen>
     }
 
     try {
+      // 1) Sarvam realtime streaming via the backend relay (near-real-time, server VAD).
+      if (!_streamSttDown) {
+        final r = await _voice.streamTranscribe(
+          wsUrl: ApiConfig.baseUrl.replaceFirst('http', 'ws'),
+          languageCode: lang,
+          onLevel: level,
+        );
+        if (!r.connected) {
+          _streamSttDown = true; // relay/key unavailable → batch STT for this session
+        } else {
+          return (r.text ?? '').trim();
+        }
+      }
+      // 2) Batch cloud STT (record → /api/stt).
       if (!_cloudSttDown) {
         try {
           final audio = await _voice.recordUtterance(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:record/record.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 /// Thin wrapper over text-to-speech (prompts) and speech-to-text (query capture).
 ///
@@ -144,6 +146,98 @@ class VoiceService {
         return last;
       },
     );
+  }
+
+  /// Streams mic audio to Sarvam realtime STT via the backend relay
+  /// (`[wsUrl]/ws/stt?lang=…`) and returns the final transcript. The server does
+  /// the VAD / end-of-speech, so this is near-real-time. `connected` is false when
+  /// the relay couldn't be used (no key / connect failed) → the caller falls back
+  /// to batch STT. Streams PCM16 @ 16 kHz mono.
+  Future<({String? text, bool connected})> streamTranscribe({
+    required String wsUrl,
+    required String languageCode,
+    Duration maxWait = const Duration(seconds: 15),
+    void Function(double level)? onLevel,
+    void Function(String partial)? onPartial,
+  }) async {
+    if (!await _recorder.hasPermission()) return (text: null, connected: false);
+    if (await _recorder.isRecording()) await _recorder.stop();
+
+    WebSocketChannel? channel;
+    StreamSubscription<Uint8List>? audioSub;
+    Timer? watchdog;
+    final completer = Completer<String?>();
+    var finalText = '';
+    var gotMessage = false;
+    void finish(String? v) {
+      if (!completer.isCompleted) completer.complete(v);
+    }
+
+    try {
+      channel = WebSocketChannel.connect(Uri.parse('$wsUrl/ws/stt?lang=$languageCode'));
+      await channel.ready.timeout(const Duration(seconds: 6));
+
+      channel.stream.listen(
+        (msg) {
+          gotMessage = true;
+          try {
+            final m = jsonDecode(msg as String) as Map<String, dynamic>;
+            final text = (m['text'] ?? '').toString();
+            if (m['type'] == 'final') {
+              finalText = text;
+              finish(text);
+            } else if (m['type'] == 'partial') {
+              onPartial?.call(text);
+            }
+          } catch (_) {}
+        },
+        onDone: () => finish(finalText),
+        onError: (_) => finish(finalText),
+      );
+
+      final pcm = await _recorder.startStream(const RecordConfig(
+          encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1));
+      audioSub = pcm.listen((chunk) {
+        onLevel?.call(_rms16(chunk));
+        channel?.sink.add(chunk); // binary PCM frame
+      });
+
+      watchdog = Timer(maxWait, () => finish(finalText));
+      final result = await completer.future;
+      final closeCode = channel.closeCode;
+      final connected = gotMessage || closeCode == null || closeCode == 1000;
+      if (!connected) return (text: null, connected: false);
+      return (text: (result ?? finalText).trim(), connected: true);
+    } catch (_) {
+      return (text: null, connected: false);
+    } finally {
+      watchdog?.cancel();
+      await audioSub?.cancel();
+      try {
+        await _recorder.stop();
+      } catch (_) {}
+      try {
+        channel?.sink.add('{"event":"end"}');
+        await channel?.sink.close();
+      } catch (_) {}
+      onLevel?.call(0);
+    }
+  }
+
+  /// RMS loudness (0..1) of a PCM16 chunk, for the live voice wave.
+  double _rms16(Uint8List bytes) {
+    try {
+      final n = bytes.length ~/ 2;
+      if (n == 0) return 0;
+      final samples = Int16List.view(bytes.buffer, bytes.offsetInBytes, n);
+      var sum = 0.0;
+      for (final s in samples) {
+        sum += s * s;
+      }
+      return (math.sqrt(sum / n) / 8000).clamp(0.0, 1.0);
+    } catch (_) {
+      return 0;
+    }
   }
 
   /// Records one utterance as WAV bytes for cloud transcription. Amplitude is
