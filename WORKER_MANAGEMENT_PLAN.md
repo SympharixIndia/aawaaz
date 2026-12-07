@@ -28,13 +28,25 @@ the lifecycle (read / update / delete).
 
 ## 4. Backend
 
+Delete is a **soft-delete**: deleting a worker sets them **inactive** rather than removing the
+row. Their request history is preserved (the dashboard still resolves the worker's name), and
+their **face login stops immediately** because face/username auth skip inactive users.
+
+### Schema change
+
+Add an `active` flag to `users` (schema.sql + `User` entity):
+
+```sql
+active BOOLEAN NOT NULL DEFAULT TRUE
+```
+
 ### Endpoints (under `/api/workers`)
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/workers` | List workers (workers only), sorted by name |
+| `GET` | `/api/workers` | List **active** workers, sorted by name |
 | `PATCH` | `/api/workers/{id}` | Update the provided fields (partial update) |
-| `DELETE` | `/api/workers/{id}` | Delete the worker (see delete behavior) |
+| `DELETE` | `/api/workers/{id}` | **Deactivate** the worker (soft-delete) |
 
 ### `WorkerUpdateRequest` (all fields optional — only non-null ones change)
 
@@ -44,22 +56,23 @@ field is present (phone regex, PIN length ≥ 4, name/username not blank).
 
 ### `UserService`
 
-- `listWorkers()` → `users.findByUserTypeOrderByNameAsc(WORKER)`.
+- `listWorkers()` → `users.findByUserTypeAndActiveTrueOrderByNameAsc(WORKER)`.
 - `updateWorker(id, req)`:
   - load worker → **404** if absent; **400** if the id is a MANAGER (this path edits workers only).
   - if `username` changes → uniqueness check excluding self → **409** on clash.
   - apply provided fields; `password` present → re-hash; `photoBase64` present → re-enrol face
     (a bad photo surfaces **400**, same as registration).
-  - `id`, `employeeId`, `createdAt`, `userType` are immutable.
-- `deleteWorker(id)`:
-  - load → **404**; **400** if the id is a MANAGER (never delete the admin via this path).
-  - then apply the chosen **delete behavior** (see Open decisions).
+  - `id`, `employeeId`, `createdAt`, `userType`, `active` are immutable via this path.
+- `deactivateWorker(id)` (the `DELETE` handler):
+  - load → **404**; **400** if the id is a MANAGER (never deactivate the admin).
+  - set `active = false`, save. (Requests are untouched — history stays.)
+- **Auth filters:** `authenticateByFace` and `authenticate` must skip users where `active` is
+  false, so a deactivated worker can no longer log in by face or PIN.
 
 ### Repositories
 
-- `UserRepository`: `List<User> findByUserTypeOrderByNameAsc(UserType type)`.
-- `RequestRepository`: `long countByWorkerId(Long workerId)` and/or
-  `void deleteByWorkerId(Long workerId)` — depending on the delete behavior chosen.
+- `UserRepository`: `List<User> findByUserTypeAndActiveTrueOrderByNameAsc(UserType type)`.
+- No `requests` changes — soft-delete leaves request rows intact.
 
 ## 5. App
 
@@ -67,17 +80,19 @@ field is present (phone regex, PIN length ≥ 4, name/username not blank).
 
 - `listWorkers() → List<UserDto>`  (GET `/api/workers`)
 - `updateWorker(id, {name, profession, languageCode, phoneCountryCode, phoneNumber, username, password?, photoBase64?}) → UserDto`  (PATCH)
-- `deleteWorker(id) → void`  (DELETE)
+- `deleteWorker(id) → void`  (DELETE — soft-delete / deactivate on the server)
 
 ### Screens
 
-- **Manager home** — add a third hero card **"Workers"** → `WorkerListScreen`.
-- **`WorkerListScreen`** — searchable list (by name / employee id). Each row shows name,
-  `EMP####`, phone, profession, language, and a subtle "face enrolled" hint. Tap → edit.
-  Pull-to-refresh. Styled with the Sunset palette like the dashboard.
-- **`WorkerEditScreen`** — the registration form fields, **pre-filled**; a **Save** (PATCH) and
-  a **Delete** button behind a confirmation dialog. The PIN field left blank = unchanged; face
-  re-capture is optional (blank = keep the existing face).
+- **Manager dashboard** — add a **"Manage workers"** app-bar action (a people icon, next to the
+  existing date/category-priority actions) → `WorkerListScreen`.
+- **`WorkerListScreen`** — searchable list (by name / employee id) of active workers. Each row
+  shows name, `EMP####`, phone, profession, language, and a subtle "face enrolled" hint. Tap →
+  edit. Pull-to-refresh. Styled with the Sunset palette like the dashboard.
+- **`WorkerEditScreen`** — the registration form fields, **pre-filled** (name, profession,
+  language, phone, username); a **Save** (PATCH) and a **Deactivate** button behind a
+  confirmation dialog. A **Reset PIN** field left blank = unchanged; **re-capture face** is
+  optional (blank = keep the existing face).
 
 ### Reuse
 
@@ -86,11 +101,13 @@ field is present (phone regex, PIN length ≥ 4, name/username not blank).
 
 ## 6. Edge cases
 
-- Deleting the manager → blocked (400).
-- Username uniqueness on edit (excluding the worker themselves).
-- Deleting a face-enrolled worker → their face login stops immediately (embedding is gone).
-- Worker with existing requests → handled per the delete-behavior decision.
+- Deactivating the manager → blocked (400).
+- Username uniqueness on edit (excluding the worker themselves; checked against all users so a
+  deactivated worker's username isn't silently reused).
+- Deactivating a worker → their face/PIN login stops immediately (auth skips inactive users),
+  while their existing requests still render on the dashboard (history preserved).
 - Blank PIN on edit keeps the old PIN; skipping re-capture keeps the old face.
+- Reactivation is **out of scope** for this change (a deactivated worker drops off the list).
 
 ## 7. Security note
 
@@ -100,9 +117,10 @@ for this change, flagged as a known limitation.
 
 ## 8. Testing
 
-- **Backend:** list returns workers only; update changes fields, re-hashes a new PIN, enforces
-  username uniqueness (409) and rejects editing a manager (400); delete removes the worker
-  (and cascades/blocks per the decision), is manager-protected (400), and 404s on a missing id.
+- **Backend:** list returns only active workers; update changes fields, re-hashes a new PIN,
+  enforces username uniqueness (409) and rejects editing a manager (400); deactivate flips
+  `active` to false, is manager-protected (400), and 404s on a missing id; a deactivated worker
+  is no longer matched by `authenticateByFace` / `authenticate`.
 - **App:** `flutter analyze` clean; existing tests stay green (widget tests optional).
 
 ## 9. Implementation order
@@ -114,13 +132,12 @@ for this change, flagged as a known limitation.
 
 ---
 
-## Open decisions (recommended defaults in **bold**)
+## Confirmed decisions
 
-1. **Delete behavior** — **cascade: remove the worker *and* their requests, behind a
-   confirmation dialog** (matches "delete the entry"). *Alternatives:* block the delete if the
-   worker has requests (409 with a count); or soft-delete (mark inactive — face login stops but
-   history is kept; needs an `active` flag + filtering).
-2. **Editable fields** — always name / profession / language / phone; **also allow editing the
-   username, resetting the PIN, and re-capturing the face.** *Alt:* core fields only.
-3. **Entry point** — **a "Workers" card on the manager home.** *Alt:* an app-bar action inside
-   the dashboard.
+1. **Delete = soft-delete (deactivate).** Deleting flips an `active` flag to false: face/PIN
+   login stops, the worker drops off the list, but their request history is preserved. No
+   request rows are touched. Reactivation is out of scope here.
+2. **Editable fields:** name, profession, language, phone, **username** (uniqueness-checked),
+   **reset PIN** (blank = keep), and **re-capture face** (blank = keep). Employee ID is
+   read-only.
+3. **Entry point:** a **"Manage workers" app-bar action in the dashboard** (not a home card).
