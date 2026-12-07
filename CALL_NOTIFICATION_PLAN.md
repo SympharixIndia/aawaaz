@@ -183,12 +183,20 @@ Existing 40 backend tests must stay green (the feature is off in the test profil
 
 ---
 
-## Open decisions (recommended defaults in **bold**)
+## Confirmed decisions
 
 1. **Trigger** — place the call **whenever the manager saves a non-empty reply** (the reply
-   *is* the decision). *Alt:* only when status is set to `RESOLVED`.
-2. **Control** — **automatic** on save (with duplicate-skip). *Alt:* a "Call the worker"
-   checkbox in the reply sheet the manager ticks.
-3. **Template storage** — **DB table** (`call_templates`, editable). *Alt:* `application.properties`.
-4. **Audit + indicator** — **add `notified_at` and show "Worker called" on the card.**
-   *Alt:* skip it for now.
+   *is* the decision; status does not have to be `RESOLVED`).
+2. **Control** — **automatic** on save, with **duplicate-skip** (don't re-dial if the
+   decision text is unchanged from the last call).
+3. **Template storage** — **DB table** `call_templates`, seeded on startup, editable.
+4. **Audit + indicator** — **add `requests.notified_at`** and show a **"Worker called"**
+   badge on the dashboard card.
+
+### Also confirmed
+- `decision_text` = the manager's typed reply **translated to the worker's language**
+  (the existing `manager_comment_translated`).
+- The only dynamic part of `text` is the **ticket number**; the rest is the fixed
+  per-language template.
+- The dialer host comes from **`CALL_SERVICE_URL` in the environment, never committed**;
+  blank → feature off.
