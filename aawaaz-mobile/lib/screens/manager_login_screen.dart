@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
+import '../ui/widgets.dart';
 import 'manager_home_screen.dart';
 
 /// Manager login — authenticates against the backend and requires a MANAGER account.
@@ -60,63 +61,89 @@ class _ManagerLoginScreenState extends State<ManagerLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Manager login')),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Image.asset('assets/branding/aawaaz-logo.png',
-                    height: 72, fit: BoxFit.contain),
-                const SizedBox(height: 32),
-                TextFormField(
-                  controller: _username,
-                  decoration: const InputDecoration(
-                    labelText: 'Username',
-                    border: OutlineInputBorder(),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Image.asset('assets/branding/aawaaz-logo.png',
+                      height: 72, fit: BoxFit.contain),
+                  const SizedBox(height: 10),
+                  Text('Welcome back',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(color: theme.colorScheme.outline)),
+                  const SizedBox(height: 24),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            TextFormField(
+                              controller: _username,
+                              decoration: const InputDecoration(
+                                labelText: 'Username',
+                                prefixIcon: Icon(Icons.person_outline),
+                              ),
+                              textInputAction: TextInputAction.next,
+                              onChanged: (_) => _clearError(),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Enter username'
+                                  : null,
+                            ),
+                            const SizedBox(height: 16),
+                            TextFormField(
+                              controller: _password,
+                              decoration: const InputDecoration(
+                                labelText: 'Password',
+                                prefixIcon: Icon(Icons.lock_outline),
+                              ),
+                              obscureText: true,
+                              onChanged: (_) => _clearError(),
+                              onFieldSubmitted: (_) => _submit(),
+                              validator: (v) =>
+                                  (v == null || v.isEmpty) ? 'Enter password' : null,
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Icon(Icons.error_outline,
+                                      size: 18, color: theme.colorScheme.error),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(_error!,
+                                        style: TextStyle(
+                                            color: theme.colorScheme.error)),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            const SizedBox(height: 24),
+                            GradientButton(
+                              label: 'Log in',
+                              icon: Icons.login,
+                              loading: _submitting,
+                              onPressed: _submitting ? null : _submit,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  textInputAction: TextInputAction.next,
-                  onChanged: (_) => _clearError(),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Enter username' : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _password,
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    border: OutlineInputBorder(),
-                  ),
-                  obscureText: true,
-                  onChanged: (_) => _clearError(),
-                  onFieldSubmitted: (_) => _submit(),
-                  validator: (v) =>
-                      (v == null || v.isEmpty) ? 'Enter password' : null,
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  Text(_error!,
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error)),
                 ],
-                const SizedBox(height: 32),
-                FilledButton(
-                  onPressed: _submitting ? null : _submit,
-                  style:
-                      FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-                  child: _submitting
-                      ? const SizedBox(
-                          height: 24,
-                          width: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Log in', style: TextStyle(fontSize: 18)),
-                ),
-              ],
+              ),
             ),
           ),
         ),

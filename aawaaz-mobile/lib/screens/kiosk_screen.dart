@@ -21,6 +21,7 @@ import '../services/spoken_number.dart';
 import '../services/voice_service.dart';
 import '../ui/formatting.dart';
 import '../ui/kiosk_visuals.dart';
+import '../ui/theme.dart';
 import 'manager_login_screen.dart';
 
 /// Always-on worker kiosk (V6). The front camera scans continuously; when a
@@ -770,7 +771,8 @@ class _KioskScreenState extends State<KioskScreen>
         return _stage(
           _state,
           _resultCard(theme, Icons.verified_user,
-              'Namaste, ${_worker?.name ?? ''}', p.ask),
+              'Namaste, ${_worker?.name ?? ''}', p.ask,
+              gradient: AawaazColors.blueGradient),
         );
       case _KioskState.listening:
         return _listeningView(theme, p);
@@ -783,14 +785,15 @@ class _KioskScreenState extends State<KioskScreen>
           _state,
           _resultCard(theme, Icons.check_circle, 'Ticket #$_ticketNo',
               'Request filed',
-              big: true),
+              big: true, gradient: AawaazColors.coralGradient),
         );
       case _KioskState.status:
         final reply = _statusReq?.workerReply;
         return _stage(
           _state,
           _resultCard(theme, Icons.fact_check, 'Ticket #$_ticketNo',
-              (reply != null && reply.trim().isNotEmpty) ? reply : p.pending),
+              (reply != null && reply.trim().isNotEmpty) ? reply : p.pending,
+              gradient: AawaazColors.blueGradient),
         );
     }
   }
@@ -803,16 +806,25 @@ class _KioskScreenState extends State<KioskScreen>
 
   Widget _resultCard(ThemeData theme, IconData icon, String title,
       String? subtitle,
-      {bool big = false}) {
+      {bool big = false, Gradient gradient = AawaazColors.sunset}) {
     final scheme = theme.colorScheme;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Container(
-          padding: const EdgeInsets.all(22),
+          padding: EdgeInsets.all(big ? 26 : 22),
           decoration: BoxDecoration(
-              shape: BoxShape.circle, color: scheme.primaryContainer),
-          child: Icon(icon, size: big ? 72 : 60, color: scheme.onPrimaryContainer),
+            shape: BoxShape.circle,
+            gradient: gradient,
+            boxShadow: [
+              BoxShadow(
+                color: gradient.colors.last.withValues(alpha: 0.35),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Icon(icon, size: big ? 72 : 60, color: Colors.white),
         ),
         const SizedBox(height: 24),
         Text(title,
@@ -866,8 +878,13 @@ class _KioskScreenState extends State<KioskScreen>
         children: [
           SizedBox(
             height: 120,
-            child:
-                Center(child: VoiceWave(level: _level, color: scheme.secondary)),
+            child: Center(
+              child: VoiceWave(
+                level: _level,
+                color: scheme.secondary,
+                gradient: AawaazColors.coralGradient,
+              ),
+            ),
           ),
           const SizedBox(height: 28),
           Row(
@@ -921,13 +938,21 @@ class _KioskScreenState extends State<KioskScreen>
           ScanPulse(
             width: ovalW,
             height: ovalH,
-            color: scheme.primary,
+            color: AawaazColors.coral,
             child: Container(
               width: ovalW,
               height: ovalH,
+              padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
                 borderRadius: radius,
-                border: Border.all(color: scheme.primary, width: 4),
+                gradient: AawaazColors.sunset,
+                boxShadow: [
+                  BoxShadow(
+                    color: AawaazColors.coral.withValues(alpha: 0.25),
+                    blurRadius: 30,
+                    offset: const Offset(0, 14),
+                  ),
+                ],
               ),
               child: ClipRRect(
                 borderRadius: radius,

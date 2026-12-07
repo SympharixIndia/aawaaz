@@ -78,12 +78,16 @@ class _ScanPulseState extends State<ScanPulse>
 class VoiceWave extends StatefulWidget {
   final ValueListenable<double> level;
   final Color color;
+
+  /// Optional vertical gradient for the bars (falls back to [color] if null).
+  final Gradient? gradient;
   final int bars;
 
   const VoiceWave({
     super.key,
     required this.level,
     required this.color,
+    this.gradient,
     this.bars = 5,
   });
 
@@ -123,7 +127,8 @@ class _VoiceWaveState extends State<VoiceWave>
                 width: 12,
                 height: 24 + h * 88,
                 decoration: BoxDecoration(
-                  color: widget.color,
+                  color: widget.gradient == null ? widget.color : null,
+                  gradient: widget.gradient,
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),

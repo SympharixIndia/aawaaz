@@ -6,6 +6,8 @@ import '../data/backend_service.dart';
 import '../models/api/request_dto.dart';
 import '../models/query.dart';
 import '../ui/formatting.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
 import 'category_priorities_screen.dart';
 
 /// Dashboard status filter. Pending = open + in-progress (not resolved).
@@ -134,23 +136,49 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   }
 
   Widget _buildFilters(BuildContext context) {
-    Widget chip(_Filter f, String label) => Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: ChoiceChip(
-            label: Text('$label (${_countFor(f)})'),
-            selected: _filter == f,
-            onSelected: (_) => setState(() => _filter = f),
+    final scheme = Theme.of(context).colorScheme;
+    Widget pill(_Filter f, String label) {
+      final selected = _filter == f;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(30),
+            onTap: () => setState(() => _filter = f),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              decoration: BoxDecoration(
+                color: selected ? scheme.primary : AawaazColors.fill,
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(
+                  color: selected ? scheme.primary : AawaazColors.line,
+                ),
+              ),
+              child: Text(
+                '$label  ${_countFor(f)}',
+                style: TextStyle(
+                  color: selected ? Colors.white : scheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13.5,
+                ),
+              ),
+            ),
           ),
-        );
+        ),
+      );
+    }
+
     return Align(
       alignment: Alignment.centerLeft,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
         child: Wrap(
           children: [
-            chip(_Filter.all, 'All'),
-            chip(_Filter.pending, 'Pending'),
-            chip(_Filter.resolved, 'Resolved'),
+            pill(_Filter.all, 'All'),
+            pill(_Filter.pending, 'Pending'),
+            pill(_Filter.resolved, 'Resolved'),
           ],
         ),
       ),
@@ -199,6 +227,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (_) => _CommentSheet(request: r, backend: _backend),
     );
     // Always refresh after the sheet closes so an edit is reflected immediately.
@@ -401,14 +433,29 @@ class _CommentSheetState extends State<_CommentSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Center(
+            child: Container(
+              width: 44,
+              height: 5,
+              margin: const EdgeInsets.only(bottom: 18),
+              decoration: BoxDecoration(
+                color: AawaazColors.line,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
           Text('Reply to #${widget.request.id}',
-              style: Theme.of(context).textTheme.titleMedium),
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: 16),
           TextField(
             controller: _comment,
@@ -416,10 +463,15 @@ class _CommentSheetState extends State<_CommentSheet> {
             maxLines: 4,
             decoration: const InputDecoration(
               labelText: 'Comment (played back to the worker)',
-              border: OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          Text('Status',
+              style: TextStyle(
+                  color: scheme.outline,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13)),
+          const SizedBox(height: 8),
           SegmentedButton<QueryStatus>(
             segments: [
               for (final s in QueryStatus.values)
@@ -430,19 +482,14 @@ class _CommentSheetState extends State<_CommentSheet> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            Text(_error!, style: TextStyle(color: scheme.error)),
           ],
-          const SizedBox(height: 16),
-          FilledButton(
+          const SizedBox(height: 20),
+          GradientButton(
+            label: 'Save reply',
+            icon: Icons.send_rounded,
+            loading: _saving,
             onPressed: _saving ? null : _save,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            child: _saving
-                ? const SizedBox(
-                    height: 22,
-                    width: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Save'),
           ),
         ],
       ),
