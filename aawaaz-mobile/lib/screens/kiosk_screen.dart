@@ -15,9 +15,9 @@ import '../data/backend_service.dart';
 import '../l10n/prompts.dart';
 import '../models/api/request_dto.dart';
 import '../models/api/user_dto.dart';
+import '../models/query.dart';
 import '../navigation.dart';
 import '../services/categorizer.dart';
-import '../services/spoken_number.dart';
 import '../services/voice_service.dart';
 import '../ui/formatting.dart';
 import '../ui/kiosk_visuals.dart';
@@ -40,6 +40,7 @@ enum _KioskState {
   confirming,
   done,
   status,
+  statusList,
 }
 
 const _scanInterval = Duration(milliseconds: 1500);
@@ -78,6 +79,7 @@ class _KioskScreenState extends State<KioskScreen>
   CategorizationResult? _category;
   int? _ticketNo;
   RequestDto? _statusReq;
+  List<RequestDto> _statusList = const []; // the worker's own requests (by face)
 
   // Live face-presence detection (engage when a face appears).
   FaceDetector? _faceDetector;
@@ -219,6 +221,7 @@ class _KioskScreenState extends State<KioskScreen>
       _category = null;
       _ticketNo = null;
       _statusReq = null;
+      _statusList = const [];
     });
     _beginScanInput();
   }
@@ -417,9 +420,14 @@ class _KioskScreenState extends State<KioskScreen>
     } finally {
       if (_alive(token)) {
         // Linger on a result so it can be seen/heard; return home fast on silence.
-        final showed =
-            _state == _KioskState.done || _state == _KioskState.status;
-        _scheduleReset(showed ? _resultLinger : _silenceLinger);
+        final showed = _state == _KioskState.done ||
+            _state == _KioskState.status ||
+            _state == _KioskState.statusList;
+        // The list has more to look at — give it a little longer on screen.
+        final linger = _state == _KioskState.statusList
+            ? const Duration(seconds: 10)
+            : (showed ? _resultLinger : _silenceLinger);
+        _scheduleReset(linger);
       }
     }
   }
@@ -602,6 +610,11 @@ class _KioskScreenState extends State<KioskScreen>
           _state = _KioskState.done;
         });
         await _say(backend, p.acknowledge(req.id), worker.languageCode);
+        // Reassure the worker they needn't memorise the number — they can just
+        // come back and ask for their status (we look it up by their face).
+        if (_alive(token)) {
+          await _say(backend, p.reassureTicket, worker.languageCode);
+        }
         if (_alive(token)) await _say(backend, p.closing, worker.languageCode);
         return;
       }
@@ -626,25 +639,60 @@ class _KioskScreenState extends State<KioskScreen>
     }
   }
 
+  /// Status check for a worker already identified by face. By default we read
+  /// back *their own* requests (no ticket number to remember — the whole point
+  /// of this flow): a short count summary, the most recent one spoken aloud, and
+  /// the full list shown on screen. If the worker actually spoke a ticket number
+  /// (LLM-extracted), we honour that and show just that one ticket.
   Future<void> _handleStatus(int token, BackendService backend, UserDto worker,
       Prompts p, int? ticketNumber) async {
-    final lang = worker.languageCode;
-    var id = ticketNumber;
-    // Ask for the number, and if we can't understand it, re-ask once rather than
-    // dropping the whole conversation (#4). Each attempt parses locally, then
-    // falls back to the LLM's number extraction for natural/compound numbers (#1).
-    var tries = 0;
-    while (id == null && tries < 2 && _alive(token)) {
-      _startListening(token, tries == 0 ? p.ticketPrompt : p.ticketRetry);
-      await _say(backend, tries == 0 ? p.ticketPrompt : p.ticketRetry, lang);
-      if (!_alive(token)) return;
-      final said = await _listen(backend, lang);
-      if (!_alive(token)) return;
-      if (said.isEmpty) return; // silence → reset to home
-      id = parseSpokenTicket(said) ?? (await _classify(backend, said, lang)).ticketNumber;
-      tries++;
+    if (ticketNumber != null) {
+      await _showOneTicket(token, backend, worker, p, ticketNumber);
+      return;
     }
-    if (id == null) return; // still not understood after a retry → reset to home
+
+    final lang = worker.languageCode;
+    setStateIfAlive(token, () => _state = _KioskState.thinking);
+    try {
+      final reqs = await backend.requestsForWorker(worker.id); // newest first
+      if (!_alive(token)) return;
+
+      if (reqs.isEmpty) {
+        unawaited(backend.logEvent('ACTION', 'status for #${worker.id} -> none'));
+        await _say(backend, p.noRequests, lang);
+        return;
+      }
+
+      final resolved =
+          reqs.where((r) => r.status == QueryStatus.resolved).length;
+      final latest = reqs.first;
+      unawaited(backend.logEvent('ACTION',
+          'status list for #${worker.id} -> ${reqs.length} requests'));
+      setStateIfAlive(token, () {
+        _statusList = reqs;
+        _state = _KioskState.statusList;
+      });
+      // Summary + the most recent request, in the worker's own words.
+      await _say(
+        backend,
+        p.myStatus(
+          total: reqs.length,
+          resolved: resolved,
+          latestText: latest.originalText,
+          latestReply: latest.workerReply,
+        ),
+        lang,
+      );
+      if (_alive(token)) await _say(backend, p.closing, lang);
+    } on ApiException catch (_) {
+      // Couldn't fetch — stay quiet; the finally block resets to home.
+    }
+  }
+
+  /// Look up and speak a single ticket (used only when the worker explicitly
+  /// said a number).
+  Future<void> _showOneTicket(int token, BackendService backend,
+      UserDto worker, Prompts p, int id) async {
     setStateIfAlive(token, () => _state = _KioskState.thinking);
     try {
       final req = await backend.requestByTicket(id);
@@ -795,6 +843,8 @@ class _KioskScreenState extends State<KioskScreen>
               (reply != null && reply.trim().isNotEmpty) ? reply : p.pending,
               gradient: AawaazColors.blueGradient),
         );
+      case _KioskState.statusList:
+        return _statusListView(theme, p);
     }
   }
 
@@ -919,6 +969,184 @@ class _KioskScreenState extends State<KioskScreen>
       ],
     );
   }
+
+  /// The worker's own requests, read back after a face-based status check:
+  /// a badge, a localized title, count chips, and a scrollable list of cards.
+  Widget _statusListView(ThemeData theme, Prompts p) {
+    final scheme = theme.colorScheme;
+    final reqs = _statusList;
+    final resolved = reqs.where((r) => r.status == QueryStatus.resolved).length;
+    final pending = reqs.length - resolved;
+    return PopIn(
+      key: const ValueKey(_KioskState.statusList),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: AawaazColors.blueGradient,
+                boxShadow: [
+                  BoxShadow(
+                    color: AawaazColors.blue.withValues(alpha: 0.3),
+                    blurRadius: 22,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: const Icon(Icons.fact_check, size: 40, color: Colors.white),
+            ),
+            const SizedBox(height: 16),
+            Text(p.myRequestsTitle,
+                style: theme.textTheme.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.center,
+              children: [
+                _countChip('${reqs.length}', 'Total', scheme.primary),
+                if (resolved > 0)
+                  _countChip('$resolved', 'Resolved',
+                      statusColor(QueryStatus.resolved, scheme)),
+                if (pending > 0)
+                  _countChip(
+                      '$pending', 'Pending', statusColor(QueryStatus.open, scheme)),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.only(top: 2, bottom: 8),
+                itemCount: reqs.length,
+                itemBuilder: (_, i) =>
+                    _statusRow(theme, reqs[i], highlight: i == 0),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _countChip(String n, String label, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(n,
+                style: TextStyle(
+                    color: color, fontWeight: FontWeight.bold, fontSize: 15)),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    color: color, fontWeight: FontWeight.w600, fontSize: 12.5)),
+          ],
+        ),
+      );
+
+  Widget _statusRow(ThemeData theme, RequestDto r, {bool highlight = false}) {
+    final scheme = theme.colorScheme;
+    final sc = statusColor(r.status, scheme);
+    final reply = r.workerReply;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: highlight ? scheme.primary : AawaazColors.line,
+          width: highlight ? 1.5 : 1,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 44,
+            width: 44,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.10),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(categoryIcon(r.categoryKey), color: scheme.primary),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '#${r.id}  ${categoryLabel(r.categoryKey)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 14.5),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _miniStatus(r.status, sc),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(r.originalText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: scheme.onSurface, fontSize: 14)),
+                if (reply != null && reply.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.reply, size: 14, color: scheme.outline),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(reply,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: scheme.outline,
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic)),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniStatus(QueryStatus s, Color c) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(statusIcon(s), size: 12, color: c),
+            const SizedBox(width: 4),
+            Text(statusLabel(s),
+                style: TextStyle(
+                    color: c, fontWeight: FontWeight.w600, fontSize: 11.5)),
+          ],
+        ),
+      );
 
   Widget _scanningView(ThemeData theme) {
     final controller = _controller;

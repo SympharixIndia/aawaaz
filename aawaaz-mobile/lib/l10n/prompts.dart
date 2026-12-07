@@ -17,6 +17,11 @@ class Prompts {
   final String noSuchTicket; // spoken when a ticket number isn't found
   final String clarify; // re-prompt when the intent is unclear (kiosk)
   final String closing; // spoken as the kiosk finishes with a worker
+  final String reassureTicket; // "you don't need to remember the number"
+  final String noRequests; // spoken when the worker has no requests on file
+  final String myRequestsTitle; // on-screen heading for the worker's list
+  final String oneRequest; // spoken summary when the worker has exactly one
+  final String manyRequestsTpl; // spoken summary for >1 ({n}/{r}/{p} placeholders)
 
   const Prompts({
     required this.ask,
@@ -36,6 +41,11 @@ class Prompts {
     required this.noSuchTicket,
     required this.clarify,
     required this.closing,
+    required this.reassureTicket,
+    required this.noRequests,
+    required this.myRequestsTitle,
+    required this.oneRequest,
+    required this.manyRequestsTpl,
   });
 
   String confirm(String transcript) => '$confirmPrefix "$transcript". $confirmSuffix';
@@ -46,6 +56,24 @@ class Prompts {
       (managerComment != null && managerComment.trim().isNotEmpty)
           ? managerComment
           : pending;
+
+  /// The full spoken status for a worker identified by face: a short count
+  /// summary followed by their most recent request (their own words) and its
+  /// outcome (manager's reply, else "pending").
+  String myStatus({
+    required int total,
+    required int resolved,
+    required String latestText,
+    String? latestReply,
+  }) {
+    final head = total <= 1
+        ? oneRequest
+        : manyRequestsTpl
+            .replaceAll('{n}', '$total')
+            .replaceAll('{r}', '$resolved')
+            .replaceAll('{p}', '${total - resolved}');
+    return '$head "$latestText". ${statusSpeech(latestReply)}';
+  }
 
   static const Map<String, Prompts> _byLanguage = {
     'en-IN': Prompts(
@@ -69,6 +97,14 @@ class Prompts {
       clarify:
           'Would you like to raise a new request, or check an existing one?',
       closing: 'Have a good day.',
+      reassureTicket:
+          'You do not need to remember this number. Just come back and ask me for your status.',
+      noRequests:
+          'You have not raised any request yet. Please tell me what you need.',
+      myRequestsTitle: 'Your requests',
+      oneRequest: 'You have one request.',
+      manyRequestsTpl:
+          'You have {n} requests: {r} resolved and {p} pending. Your most recent one:',
     ),
     'hi-IN': Prompts(
       ask: 'कृपया बताइए आपको क्या चाहिए।',
@@ -91,6 +127,14 @@ class Prompts {
       clarify:
           'क्या आप नया अनुरोध दर्ज करना चाहते हैं, या किसी अनुरोध की स्थिति जाननी है?',
       closing: 'आपका दिन शुभ हो।',
+      reassureTicket:
+          'आपको यह नंबर याद रखने की ज़रूरत नहीं है। बस वापस आकर मुझसे अपनी स्थिति पूछिए।',
+      noRequests:
+          'आपने अभी तक कोई अनुरोध दर्ज नहीं किया है। कृपया बताइए आपको क्या चाहिए।',
+      myRequestsTitle: 'आपके अनुरोध',
+      oneRequest: 'आपका एक अनुरोध है।',
+      manyRequestsTpl:
+          'आपके {n} अनुरोध हैं: {r} पूरे हो चुके हैं और {p} लंबित हैं। आपका सबसे नया अनुरोध:',
     ),
     'bn-IN': Prompts(
       ask: 'অনুগ্রহ করে বলুন আপনার কী প্রয়োজন।',
@@ -113,6 +157,14 @@ class Prompts {
       clarify:
           'আপনি কি নতুন অনুরোধ জানাতে চান, নাকি কোনো অনুরোধের অবস্থা জানতে চান?',
       closing: 'আপনার দিন শুভ হোক।',
+      reassureTicket:
+          'আপনাকে এই নম্বরটি মনে রাখতে হবে না। শুধু ফিরে এসে আমাকে আপনার অবস্থা জিজ্ঞাসা করুন।',
+      noRequests:
+          'আপনি এখনও কোনো অনুরোধ জানাননি। অনুগ্রহ করে বলুন আপনার কী প্রয়োজন।',
+      myRequestsTitle: 'আপনার অনুরোধ',
+      oneRequest: 'আপনার একটি অনুরোধ আছে।',
+      manyRequestsTpl:
+          'আপনার {n} টি অনুরোধ আছে: {r} টি সমাধান হয়েছে এবং {p} টি মুলতুবি আছে। আপনার সবচেয়ে সাম্প্রতিক অনুরোধ:',
     ),
   };
 
