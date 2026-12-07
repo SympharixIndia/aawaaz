@@ -122,16 +122,16 @@ The kiosk is **hands-free**. A worker walks up and says *"I need 2 days of leave
 7 Acknowledge ─ TTS speaks the ticket number ─▶ brief result ─▶ reset for the next person
 ```
 
-### 5.2 Worker checks a request's status (voice)
+### 5.2 Worker checks a request's status (voice, by face)
 
-Same start (face → greet → listen). The intent comes back `CHECK_STATUS`; then:
+Same start (face → greet → listen). The intent comes back `CHECK_STATUS`; because the worker is
+already identified by face, there's **no ticket number to remember**:
 
 ```
-• Ask for the number ─ TTS "please tell me your ticket number"
-• Hear it ─ STT ─▶ parse the number (spoken words like "एक" too; LLM backstop for odd/compound)
-            └─ if not understood, re-ask once (don't restart the whole conversation)
-• Look up ─ GET /api/requests/{id}
-• Speak the status + the manager's reply, translated into the worker's language
+• Look up ─ GET /api/requests?workerId={id}   (the worker's own requests, newest first)
+• Speak a short summary + their most recent request and its outcome, in their language
+• Show the full list on screen (category, colour-coded status, the manager's reply)
+  └─ if the worker does say a number, GET /api/requests/{id} looks up just that one ticket
 ```
 
 ### 5.3 Manager registers a worker
@@ -154,6 +154,7 @@ Dashboard (GET /api/requests?date=…) ─ filter All / Pending / Resolved, each
 Open a card ─▶ add a comment + set status ─▶ PATCH /api/requests/{id}
   └─▶ the reply is translated into the worker's language (domain-aware, so "leave" = छुट्टी)
       and read aloud when the worker next checks status
+  └─▶ (optional) Aawaaz phones the worker and plays the decision in their language — press 1 to hear it
 ```
 
 ### Who does what / which Sarvam API
@@ -190,21 +191,31 @@ feature degrades gracefully so the kiosk always works:
 **Worker kiosk** (voice-only, no buttons)
 - **Face login** — 1:N recognition; the kiosk greets the worker by name in their language.
 - **Raise a request by voice** — speak naturally; the app confirms by voice before filing and
-  speaks back a **ticket number**.
+  speaks back a **ticket number** (and reassures the worker they don't need to remember it).
 - **Automatic category + urgency** — Safety, Health, Early exit, Leave, Salary advance, Other
   (safety/health are high urgency).
-- **Check status by voice** — say your ticket number and hear the current status and the manager's
-  reply, in your own language.
+- **Check status by face — no ticket number to remember** — the worker is already identified by
+  face, so the kiosk reads back **their own requests**: a short spoken summary plus their most
+  recent one, in their language, with the full list shown on screen.
 
 **Manager area** (behind `admin` / `admin123`)
 - **Register workers** — name, phone (`+91` + 10 digits), language, and a live face photo;
   an **Employee ID** (`EMP####`) is generated automatically.
+- **Manage workers** — a searchable worker list; **edit** any detail (name, profession, language,
+  phone, username, **reset PIN**, **re-capture face**), or **deactivate** a worker (they can no
+  longer log in by face or PIN, while their request history is kept).
 - **Dashboard** — the day's requests, **filterable** by All / Pending / Resolved (with counts),
   sorted by category priority (safety/health first), each card showing the worker's **Employee ID
   and phone**, a colour-coded status, category and urgency. Grouped by the local day.
 - **Reply & resolve** — add a comment and move a request Open → In progress → Resolved; the comment
   is translated and read back to the worker.
+- **Automatic voice callback** — when a manager records a decision, Aawaaz **phones the worker**
+  and, when they press 1, plays the decision in their own language. Optional (configured via the
+  dialer env vars); a *"Worker called"* badge appears on the card.
 - **Tune category priorities** — the dashboard re-sorts accordingly.
+
+**Design** — a modern, branded UI in the **"Sunset"** palette (deep-blue → purple → coral), forced
+light, with large tap targets and rounded, high-contrast controls for the factory floor.
 
 **Languages:** Hindi (`hi-IN`), Bengali (`bn-IN`), English (`en-IN`) — for both speech in and out.
 
@@ -258,6 +269,9 @@ so the app can fall back.
 | `POST /api/auth/login` | Manager (or worker) login by username + password. |
 | `POST /api/auth/face` | Log in a worker by face photo (1:N match). |
 | `POST /api/workers` | Register a worker (phone + face); returns the generated Employee ID. |
+| `GET /api/workers` | List active workers (manager worker-management). |
+| `PATCH /api/workers/{id}` | Update a worker's details (name, phone, language, username, PIN, face). |
+| `DELETE /api/workers/{id}` | Deactivate a worker (soft-delete; history kept). |
 | `POST /api/requests` | File a request. |
 | `GET /api/requests?date=YYYY-MM-DD` | Dashboard listing for a day (priority-sorted, grouped by local tz). |
 | `GET /api/requests?workerId={id}` | A worker's own requests. |
@@ -293,6 +307,8 @@ so the app can fall back.
   V3 integration → V4 translation/voice → V5 face → V6 voice kiosk → V8 Employee ID + dashboard).
 - [`FIX_PLAN.md`](FIX_PLAN.md) — the device-testing fine-tuning plan (number parsing, translation,
   latency via Sarvam streaming STT + TTS).
+- [`CALL_NOTIFICATION_PLAN.md`](CALL_NOTIFICATION_PLAN.md) — the decision voice-callback design.
+- [`WORKER_MANAGEMENT_PLAN.md`](WORKER_MANAGEMENT_PLAN.md) — the worker list / edit / deactivate design.
 
 ---
 
