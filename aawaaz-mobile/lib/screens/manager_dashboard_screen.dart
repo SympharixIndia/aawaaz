@@ -5,7 +5,10 @@ import '../data/api_client.dart';
 import '../data/backend_service.dart';
 import '../models/api/request_dto.dart';
 import '../models/query.dart';
+import '../services/speech_input.dart';
+import '../services/voice_service.dart';
 import '../ui/formatting.dart';
+import '../ui/kiosk_visuals.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'category_priorities_screen.dart';
@@ -421,10 +424,63 @@ class _CommentSheetState extends State<_CommentSheet> {
   bool _saving = false;
   String? _error;
 
+  // Voice dictation (English): speak the decision → transcript → parse into comment + status.
+  final _voice = VoiceService();
+  late final SpeechInput _speech = SpeechInput(_voice, widget.backend);
+  final ValueNotifier<double> _level = ValueNotifier(0);
+  bool _listening = false; // mic open
+  bool _parsing = false; // transcript → /api/disposition
+  String? _voiceNote; // "Filled from your voice · status set to …"
+
+  bool get _busy => _saving || _listening || _parsing;
+
   @override
   void dispose() {
     _comment.dispose();
+    _voice.dispose();
+    _level.dispose();
     super.dispose();
+  }
+
+  Future<void> _dictate() async {
+    if (_busy) return;
+    setState(() {
+      _listening = true;
+      _voiceNote = null;
+      _error = null;
+    });
+    final text = await _speech.listen(
+      lang: 'en-IN',
+      onLevel: (l) => _level.value = l,
+    );
+    if (!mounted) return;
+    _level.value = 0;
+    setState(() => _listening = false);
+    if (text.isEmpty) {
+      setState(() => _voiceNote = "Didn't catch that — please try again.");
+      return;
+    }
+    setState(() => _parsing = true);
+    try {
+      final d = await widget.backend.parseDisposition(text);
+      if (!mounted) return;
+      setState(() {
+        _comment.text = d.comment.isNotEmpty ? d.comment : text;
+        if (d.status != null) _status = d.status!;
+        _voiceNote = d.status != null
+            ? 'Filled from your voice · status set to ${statusLabel(d.status!)}'
+            : 'Filled from your voice';
+        _parsing = false;
+      });
+    } on ApiException catch (_) {
+      // Parser unavailable → just drop the transcript into the field to edit.
+      if (!mounted) return;
+      setState(() {
+        _comment.text = text;
+        _voiceNote = 'Filled from your voice';
+        _parsing = false;
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -486,6 +542,24 @@ class _CommentSheetState extends State<_CommentSheet> {
               labelText: 'Comment (played back to the worker)',
             ),
           ),
+          const SizedBox(height: 12),
+          _voiceControl(scheme),
+          if (_voiceNote != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(Icons.auto_awesome, size: 14, color: scheme.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(_voiceNote!,
+                      style: TextStyle(
+                          color: scheme.primary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
           Text('Status',
               style: TextStyle(
@@ -510,10 +584,61 @@ class _CommentSheetState extends State<_CommentSheet> {
             label: 'Save reply',
             icon: Icons.send_rounded,
             loading: _saving,
-            onPressed: _saving ? null : _save,
+            onPressed: _busy ? null : _save,
           ),
         ],
       ),
+    );
+  }
+
+  Widget _voiceControl(ColorScheme scheme) {
+    if (_listening) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+        decoration: BoxDecoration(
+          color: scheme.secondaryContainer.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.mic, color: scheme.secondary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SizedBox(
+                height: 40,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: VoiceWave(
+                    level: _level,
+                    color: scheme.secondary,
+                    gradient: AawaazColors.coralGradient,
+                    bars: 7,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text('Listening…',
+                style: TextStyle(
+                    color: scheme.outline, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      );
+    }
+    if (_parsing) {
+      return Row(
+        children: [
+          const SizedBox(
+              width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          const SizedBox(width: 12),
+          Text('Understanding…', style: TextStyle(color: scheme.outline)),
+        ],
+      );
+    }
+    return OutlinedButton.icon(
+      onPressed: _busy ? null : _dictate,
+      icon: const Icon(Icons.mic_none),
+      label: const Text('Speak reply (English)'),
     );
   }
 }
