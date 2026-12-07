@@ -157,6 +157,22 @@ Open a card ─▶ add a comment + set status ─▶ PATCH /api/requests/{id}
   └─▶ (optional) Aawaaz phones the worker and plays the decision in their language — press 1 to hear it
 ```
 
+### 5.5 Manager replies by voice (English)
+
+An alternative to typing in the reply sheet — the manager speaks one utterance and reviews it:
+
+```
+Open a card ─▶ reply sheet ─▶ tap the mic ("Listening…")
+  • Speak in English ─ e.g. "Approve the leave, come back Monday, mark it resolved"
+  • STT (stream ─▶ batch ─▶ device) ─▶ transcript
+  • POST /api/disposition ─▶ Sarvam LLM splits it into { comment, status }
+       └─ no key / error ─▶ keyword rules for the status + the full transcript as the comment
+  • Sheet pre-fills the comment + status ─▶ manager reviews / edits ─▶ Save (then as in 5.4)
+```
+
+Voice is **assistive, never autonomous** — the parsed reply and status are always shown for review
+before Save, so a misheard word can't close a ticket on its own.
+
 ### Who does what / which Sarvam API
 
 | Step | Runs on | Sarvam API |
@@ -167,6 +183,7 @@ Open a card ─▶ add a comment + set status ─▶ PATCH /api/requests/{id}
 | Intent + category | Backend rules **+** Sarvam LLM | `/v1/chat/completions` |
 | Spoken prompts | App → backend → Sarvam TTS (device TTS fallback) | `/text-to-speech` |
 | Translate (worker ↔ manager) | Backend → Sarvam (reply uses the chat LLM, domain-aware) | `/translate` · `/v1/chat/completions` |
+| Parse a manager's spoken reply → comment + status | Backend → Sarvam LLM (keyword fallback) | `/v1/chat/completions` |
 | Yes/No detection | Device | — |
 | Store / read tickets, Employee ID | Backend → in-memory DB | — |
 
@@ -209,6 +226,9 @@ feature degrades gracefully so the kiosk always works:
   and phone**, a colour-coded status, category and urgency. Grouped by the local day.
 - **Reply & resolve** — add a comment and move a request Open → In progress → Resolved; the comment
   is translated and read back to the worker.
+- **Reply by voice (English)** — tap the mic in the reply sheet and speak the decision; Aawaaz
+  transcribes it and extracts the **reply + status**, pre-filling the sheet for the manager to
+  review and save (voice never saves on its own).
 - **Automatic voice callback** — when a manager records a decision, Aawaaz **phones the worker**
   and, when they press 1, plays the decision in their own language. Optional (configured via the
   dialer env vars); a *"Worker called"* badge appears on the card.
@@ -278,6 +298,7 @@ so the app can fall back.
 | `GET /api/requests/{id}` | Look up one request by ticket number. |
 | `PATCH /api/requests/{id}` | Manager update: status and/or comment. |
 | `POST /api/intent` | Classify an utterance → intent + ticket no. + category (rules + Sarvam LLM). |
+| `POST /api/disposition` | Parse a manager's spoken reply → `{ comment, status }` (rules + Sarvam LLM). |
 | `POST /api/stt` | Batch speech-to-text (Sarvam). |
 | `WS /ws/stt?lang=…` | Realtime STT relay → Sarvam streaming (server-side VAD). |
 | `POST /api/tts` | Text-to-speech (Sarvam Bulbul) → base64 WAV. |
@@ -309,6 +330,7 @@ so the app can fall back.
   latency via Sarvam streaming STT + TTS).
 - [`CALL_NOTIFICATION_PLAN.md`](CALL_NOTIFICATION_PLAN.md) — the decision voice-callback design.
 - [`WORKER_MANAGEMENT_PLAN.md`](WORKER_MANAGEMENT_PLAN.md) — the worker list / edit / deactivate design.
+- [`VOICE_DISPOSITION_PLAN.md`](VOICE_DISPOSITION_PLAN.md) — the manager-replies-by-voice design.
 
 ---
 
