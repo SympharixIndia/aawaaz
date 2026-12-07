@@ -45,11 +45,13 @@ String statusLabel(QueryStatus s) => switch (s) {
       QueryStatus.resolved => 'Resolved',
     };
 
-/// Colour for a status pill, so the manager scans pending vs resolved at a glance.
+/// Colour for a status pill, drawn from the Sunset palette so the manager scans
+/// new vs in-progress vs resolved at a glance (coral = new/hot, purple = working,
+/// blue = settled/done).
 Color statusColor(QueryStatus s, ColorScheme scheme) => switch (s) {
-      QueryStatus.open => const Color(0xFFE6961F), // amber (brand accent)
-      QueryStatus.inProgress => const Color(0xFF1E88E5), // blue
-      QueryStatus.resolved => const Color(0xFF2E9E5B), // green
+      QueryStatus.open => const Color(0xFFFF7582), // coral — needs attention
+      QueryStatus.inProgress => const Color(0xFF725A7A), // purple — in progress
+      QueryStatus.resolved => const Color(0xFF355C7D), // blue — settled
     };
 
 IconData statusIcon(QueryStatus s) => switch (s) {

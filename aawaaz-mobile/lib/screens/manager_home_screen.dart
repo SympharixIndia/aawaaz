@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
 import 'manager_dashboard_screen.dart';
 import 'registration_screen.dart';
 
@@ -11,28 +13,44 @@ class ManagerHomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Manager')),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _BigButton(
-                icon: Icons.person_add,
-                label: 'Register worker',
-                primary: true,
-                onPressed: () => Navigator.of(context).push(
+              Image.asset('assets/branding/aawaaz-logo.png',
+                  height: 56, fit: BoxFit.contain),
+              const SizedBox(height: 24),
+              Text('Welcome',
+                  style: theme.textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(
+                'What would you like to do?',
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(color: theme.colorScheme.outline),
+              ),
+              const SizedBox(height: 28),
+              HeroActionCard(
+                icon: Icons.person_add_alt_1,
+                title: 'Register worker',
+                subtitle: 'Add a new worker and capture their face',
+                gradient: AawaazColors.coralGradient,
+                onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const RegistrationScreen()),
                 ),
               ),
               const SizedBox(height: 16),
-              _BigButton(
-                icon: Icons.dashboard,
-                label: 'Dashboard',
-                onPressed: () => Navigator.of(context).push(
+              HeroActionCard(
+                icon: Icons.dashboard_rounded,
+                title: 'Dashboard',
+                subtitle: "View and reply to today's requests",
+                gradient: AawaazColors.blueGradient,
+                onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(
                       builder: (_) => const ManagerDashboardScreen()),
                 ),
@@ -42,34 +60,5 @@ class ManagerHomeScreen extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _BigButton extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool primary;
-  final VoidCallback onPressed;
-
-  const _BigButton({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.primary = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final style = FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(72),
-      textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-    );
-    final child = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [Icon(icon, size: 28), const SizedBox(width: 12), Text(label)],
-    );
-    return primary
-        ? FilledButton(onPressed: onPressed, style: style, child: child)
-        : FilledButton.tonal(onPressed: onPressed, style: style, child: child);
   }
 }
