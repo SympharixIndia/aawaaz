@@ -14,3 +14,9 @@ MERGE INTO categories (category_key, label, priority, is_safety_critical) KEY (c
     ('leave',      'Leave',           50, FALSE),
     ('advance',    'Salary advance',  40, FALSE),
     ('other',      'Other',           10, FALSE);
+
+-- Decision-call intro templates ({ticket} is replaced with the request id).
+MERGE INTO call_templates (language_code, intro_text) KEY (language_code) VALUES
+    ('hi-IN', 'यह आवाज़ की ओर से एक कॉल है। आपके द्वारा दर्ज किए गए अनुरोध संख्या {ticket} पर सुपरवाइज़र ने अपना निर्णय ले लिया है। निर्णय सुनने के लिए 1 दबाएँ।'),
+    ('bn-IN', 'এটি আওয়াজ-এর পক্ষ থেকে একটি কল। আপনার জমা দেওয়া অনুরোধ নম্বর {ticket}-এর বিষয়ে সুপারভাইজার তাঁর সিদ্ধান্ত নিয়েছেন। সিদ্ধান্ত শুনতে ১ টিপুন।'),
+    ('en-IN', 'This is a call from Aawaaz. The supervisor has made a decision on your request number {ticket}. Press 1 to hear the decision.');

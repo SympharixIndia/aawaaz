@@ -33,19 +33,21 @@ public class RequestService {
     private final CategoryRepository categories;
     private final TranslationService translation;
     private final ReplyTranslationService replyTranslation;
+    private final CallService calls;
     /** Timezone used to group the dashboard's requests by day (the container runs in UTC;
      *  without this a ticket raised in the early IST hours lands on the previous day). */
     private final ZoneId zone;
 
     public RequestService(RequestRepository requests, UserRepository users,
             CategoryRepository categories, TranslationService translation,
-            ReplyTranslationService replyTranslation,
+            ReplyTranslationService replyTranslation, CallService calls,
             @Value("${app.timezone:Asia/Kolkata}") String timezone) {
         this.requests = requests;
         this.users = users;
         this.categories = categories;
         this.translation = translation;
         this.replyTranslation = replyTranslation;
+        this.calls = calls;
         this.zone = ZoneId.of(timezone);
     }
 
@@ -141,7 +143,29 @@ public class RequestService {
             r.setCommentedAt(Instant.now());
         }
         r.setUpdatedAt(Instant.now());
-        return requests.save(r);
+        Request saved = requests.save(r);
+        maybeNotify(req, saved);
+        return saved;
+    }
+
+    /**
+     * When the manager saved a non-empty reply (the decision), place a voice call to the
+     * worker — unless we already called with this same decision (dedup). The call is async
+     * and a no-op when the dialer isn't configured.
+     */
+    private void maybeNotify(UpdateRequestRequest req, Request saved) {
+        if (req.managerComment() == null || req.managerComment().isBlank()) {
+            return;
+        }
+        String decision = (saved.getManagerCommentTranslated() != null
+                && !saved.getManagerCommentTranslated().isBlank())
+                        ? saved.getManagerCommentTranslated()
+                        : saved.getManagerComment();
+        if (decision == null || decision.isBlank() || decision.equals(saved.getNotifiedText())) {
+            return;
+        }
+        users.findById(saved.getWorkerId())
+                .ifPresent(worker -> calls.notifyDecision(worker, saved.getId(), decision));
     }
 
     private String managerLanguage() {

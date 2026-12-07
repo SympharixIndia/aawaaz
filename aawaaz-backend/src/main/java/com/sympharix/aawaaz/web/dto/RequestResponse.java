@@ -28,7 +28,8 @@ public record RequestResponse(
         String managerCommentTranslatedLanguage,
         Instant commentedAt,
         Instant createdAt,
-        Instant updatedAt) {
+        Instant updatedAt,
+        Instant notifiedAt) {
 
     /** {@code worker} may be null if the worker row is missing. */
     public static RequestResponse from(Request r, User worker) {
@@ -43,6 +44,6 @@ public record RequestResponse(
                 r.getCategoryKey(), r.getUrgency(), r.getStatus(),
                 r.getManagerComment(), r.getManagerCommentLanguage(),
                 r.getManagerCommentTranslated(), r.getManagerCommentTranslatedLanguage(),
-                r.getCommentedAt(), r.getCreatedAt(), r.getUpdatedAt());
+                r.getCommentedAt(), r.getCreatedAt(), r.getUpdatedAt(), r.getNotifiedAt());
     }
 }

@@ -25,6 +25,9 @@ class RequestDto {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
+  /// When a decision call was placed to the worker (null = not called).
+  final DateTime? notifiedAt;
+
   RequestDto({
     required this.id,
     required this.workerId,
@@ -46,6 +49,7 @@ class RequestDto {
     required this.commentedAt,
     required this.createdAt,
     required this.updatedAt,
+    this.notifiedAt,
   });
 
   /// The manager's reply in the worker's language (falls back to the original).
@@ -75,5 +79,6 @@ class RequestDto {
         commentedAt: ApiParse.dateTime(j['commentedAt']),
         createdAt: ApiParse.dateTime(j['createdAt']),
         updatedAt: ApiParse.dateTime(j['updatedAt']),
+        notifiedAt: ApiParse.dateTime(j['notifiedAt']),
       );
 }
