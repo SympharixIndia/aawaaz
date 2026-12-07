@@ -47,6 +47,9 @@ class ApiClient {
   Future<dynamic> put(String path, Object body) => _send(
       () => _client.put(_uri(path), headers: _jsonHeaders, body: jsonEncode(body)));
 
+  Future<dynamic> delete(String path) =>
+      _send(() => _client.delete(_uri(path), headers: _jsonHeaders));
+
   Future<dynamic> _send(Future<http.Response> Function() call) async {
     final http.Response res;
     try {

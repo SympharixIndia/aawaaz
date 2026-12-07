@@ -56,6 +56,10 @@ public class User {
     @Column(name = "face_embedding")
     private String faceEmbedding;
 
+    /** Soft-delete flag: false means the worker was deactivated (hidden, can't log in). */
+    @Column(name = "active", nullable = false)
+    private boolean active = true;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -160,5 +164,13 @@ public class User {
 
     public void setPhoneNumber(String phoneNumber) {
         this.phoneNumber = phoneNumber;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
     }
 }

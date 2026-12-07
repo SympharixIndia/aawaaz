@@ -53,6 +53,44 @@ class BackendService {
     return UserDto.fromJson(json as Map<String, dynamic>);
   }
 
+  /// All active workers, for the manager's worker list.
+  Future<List<UserDto>> listWorkers() async {
+    final json = await _api.get('/api/workers');
+    return (json as List)
+        .map((e) => UserDto.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Updates a worker's details (only non-null fields change). 409 if the username is taken.
+  Future<UserDto> updateWorker(
+    int id, {
+    String? name,
+    String? profession,
+    String? languageCode,
+    String? phoneCountryCode,
+    String? phoneNumber,
+    String? username,
+    String? password,
+    String? photoBase64,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null) body['name'] = name;
+    if (profession != null) body['profession'] = profession;
+    if (languageCode != null) body['languageCode'] = languageCode;
+    if (phoneCountryCode != null) body['phoneCountryCode'] = phoneCountryCode;
+    if (phoneNumber != null) body['phoneNumber'] = phoneNumber;
+    if (username != null) body['username'] = username;
+    if (password != null) body['password'] = password;
+    if (photoBase64 != null) body['photoBase64'] = photoBase64;
+    final json = await _api.patch('/api/workers/$id', body);
+    return UserDto.fromJson(json as Map<String, dynamic>);
+  }
+
+  /// Deactivates a worker (soft-delete: they can no longer log in; history is kept).
+  Future<void> deleteWorker(int id) async {
+    await _api.delete('/api/workers/$id');
+  }
+
   /// Fire-and-forget conversation trace for live backend-terminal debugging.
   /// Never throws — debugging must not affect the flow.
   Future<void> logEvent(String role, String message) async {
