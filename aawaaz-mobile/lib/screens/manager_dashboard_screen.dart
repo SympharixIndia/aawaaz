@@ -9,6 +9,7 @@ import '../ui/formatting.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
 import 'category_priorities_screen.dart';
+import 'worker_list_screen.dart';
 
 /// Dashboard status filter. Pending = open + in-progress (not resolved).
 enum _Filter { all, pending, resolved }
@@ -98,6 +99,12 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       appBar: AppBar(
         title: const Text('Manager dashboard'),
         actions: [
+          IconButton(
+            tooltip: 'Manage workers',
+            icon: const Icon(Icons.people_alt_outlined),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const WorkerListScreen())),
+          ),
           IconButton(
             tooltip: 'Pick date',
             icon: const Icon(Icons.calendar_today),

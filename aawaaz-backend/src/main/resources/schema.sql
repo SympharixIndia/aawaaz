@@ -25,6 +25,7 @@ CREATE TABLE users (
     phone_country_code VARCHAR(5),                       -- e.g. +91
     phone_number  VARCHAR(20),                           -- national number, digits only
     face_embedding CLOB,                                 -- CSV of floats; null = no face enrolled
+    active        BOOLEAN      NOT NULL DEFAULT TRUE,      -- soft-delete flag (false = deactivated)
     created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT chk_user_type CHECK (user_type IN ('MANAGER', 'WORKER'))
 );
