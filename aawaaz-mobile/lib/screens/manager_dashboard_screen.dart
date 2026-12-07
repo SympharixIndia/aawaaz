@@ -340,6 +340,20 @@ class _RequestCard extends StatelessWidget {
                   ),
                 ),
               ],
+              if (request.notifiedAt != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.phone_in_talk, size: 14, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Text('Worker called',
+                        style: TextStyle(
+                            color: scheme.primary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ],
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(

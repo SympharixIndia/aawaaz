@@ -5,6 +5,7 @@
 DROP TABLE IF EXISTS requests;
 DROP TABLE IF EXISTS categories;
 DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS call_templates;
 
 -- ---------------------------------------------------------------------------
 -- users: one table for both managers and workers.
@@ -65,6 +66,8 @@ CREATE TABLE requests (
     commented_at             TIMESTAMP,
     created_at               TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at               TIMESTAMP,
+    notified_at              TIMESTAMP,                 -- when a decision call was last placed
+    notified_text            VARCHAR(1000),             -- the decision text that call carried (dedup)
     CONSTRAINT fk_requests_worker   FOREIGN KEY (worker_id)    REFERENCES users (id),
     CONSTRAINT fk_requests_category FOREIGN KEY (category_key) REFERENCES categories (category_key),
     CONSTRAINT chk_urgency CHECK (urgency IN ('HIGH', 'NORMAL', 'LOW')),
@@ -74,3 +77,13 @@ CREATE TABLE requests (
 CREATE INDEX idx_requests_worker   ON requests (worker_id);
 CREATE INDEX idx_requests_status   ON requests (status);
 CREATE INDEX idx_requests_category ON requests (category_key);
+
+-- ---------------------------------------------------------------------------
+-- call_templates: the per-language intro line read to a worker when a manager
+-- records a decision (the dialer plays this, then the decision on "press 1").
+-- The {ticket} placeholder is substituted with the request id at runtime.
+-- ---------------------------------------------------------------------------
+CREATE TABLE call_templates (
+    language_code VARCHAR(8)    PRIMARY KEY,
+    intro_text    VARCHAR(1000) NOT NULL
+);

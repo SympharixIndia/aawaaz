@@ -68,6 +68,14 @@ public class Request {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    /** When a decision call was last placed to the worker (null = never). */
+    @Column(name = "notified_at")
+    private Instant notifiedAt;
+
+    /** The decision text that call carried, so an unchanged re-save doesn't re-dial. */
+    @Column(name = "notified_text")
+    private String notifiedText;
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) {
@@ -201,5 +209,21 @@ public class Request {
 
     public void setUpdatedAt(Instant updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public Instant getNotifiedAt() {
+        return notifiedAt;
+    }
+
+    public void setNotifiedAt(Instant notifiedAt) {
+        this.notifiedAt = notifiedAt;
+    }
+
+    public String getNotifiedText() {
+        return notifiedText;
+    }
+
+    public void setNotifiedText(String notifiedText) {
+        this.notifiedText = notifiedText;
     }
 }
