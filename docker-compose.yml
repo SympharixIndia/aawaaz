@@ -9,8 +9,8 @@
 # `.env` file next to this one (docker compose reads it automatically). Without
 # it the app still runs — text is just stored/shown untranslated.
 #
-# Decision callbacks (dialer) are also optional: set CALL_SERVICE_URL to the
-# dialer host (kept in your shell/.env, never committed). Blank → feature off.
+# Decision callbacks (dialer) are also optional: set CALL_SERVICE_URL (host) and
+# CALL_SERVICE_TOKEN (bearer token) in your shell/.env, never committed. Blank → feature off.
 services:
   backend:
     build:
@@ -21,4 +21,5 @@ services:
     environment:
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
       CALL_SERVICE_URL: "${CALL_SERVICE_URL:-}"
+      CALL_SERVICE_TOKEN: "${CALL_SERVICE_TOKEN:-}"
     restart: unless-stopped

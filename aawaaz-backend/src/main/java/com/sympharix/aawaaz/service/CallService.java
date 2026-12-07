@@ -40,16 +40,19 @@ public class CallService {
 
     private final RestClient client; // null when the dialer URL isn't configured
     private final String path;
+    private final String apiToken; // bearer token for the dialer (blank → no auth header)
     private final CallTemplateRepository templates;
     private final RequestRepository requests;
 
     public CallService(
             @Value("${call.base-url:}") String baseUrl,
             @Value("${call.path:/v1/calls}") String path,
+            @Value("${call.api-token:}") String apiToken,
             @Value("${call.timeout-seconds:10}") int timeoutSeconds,
             CallTemplateRepository templates,
             RequestRepository requests) {
         this.path = path;
+        this.apiToken = apiToken;
         this.templates = templates;
         this.requests = requests;
         if (baseUrl != null && !baseUrl.isBlank()) {
@@ -83,10 +86,13 @@ public class CallService {
             return;
         }
         try {
-            client.post()
+            RestClient.RequestBodySpec spec = client.post()
                     .uri(path)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(buildBody(worker, requestId, decisionText))
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (apiToken != null && !apiToken.isBlank()) {
+                spec = spec.header("Authorization", "Bearer " + apiToken);
+            }
+            spec.body(buildBody(worker, requestId, decisionText))
                     .retrieve()
                     .toBodilessEntity();
             requests.markNotified(requestId, Instant.now(), decisionText);

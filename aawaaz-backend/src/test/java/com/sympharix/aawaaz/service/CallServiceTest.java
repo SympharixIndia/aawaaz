@@ -45,7 +45,7 @@ class CallServiceTest {
     }
 
     private CallService service(String baseUrl) {
-        return new CallService(baseUrl, "/v1/calls", 10, templates, requests);
+        return new CallService(baseUrl, "/v1/calls", "", 10, templates, requests);
     }
 
     @Test
