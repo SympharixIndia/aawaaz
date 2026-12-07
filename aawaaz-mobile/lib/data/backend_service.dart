@@ -91,6 +91,19 @@ class BackendService {
     await _api.delete('/api/workers/$id');
   }
 
+  /// Parses a manager's spoken disposition (English) into a reply comment + the status they
+  /// indicated (null = none spoken → keep the current status).
+  Future<({QueryStatus? status, String comment})> parseDisposition(String text) async {
+    final json = await _api.post(
+        '/api/disposition', {'text': text, 'language': 'en-IN'});
+    final m = json as Map<String, dynamic>;
+    final s = m['status'] as String?;
+    return (
+      status: (s == null || s == 'NONE') ? null : ApiParse.status(s),
+      comment: (m['comment'] as String?)?.trim() ?? '',
+    );
+  }
+
   /// Fire-and-forget conversation trace for live backend-terminal debugging.
   /// Never throws — debugging must not affect the flow.
   Future<void> logEvent(String role, String message) async {
