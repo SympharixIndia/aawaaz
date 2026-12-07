@@ -2,345 +2,309 @@
 
 **Every worker's voice, on record.**
 
-Aawaaz is a voice-first system that lets factory workers raise everyday requests — leave,
-early exit, salary advance, health issues, safety concerns — simply by **speaking in their
-own language**, and lets a manager see and act on every request in one prioritized place.
-Workers sign in by **face** (with a username + PIN as backup), and requests are **translated**
-between the worker's language and the manager's automatically.
+Aawaaz is a **voice-first kiosk** for factory workers who may not read or write. A worker walks up,
+is recognised by **face**, and simply **speaks** their request — leave, early exit, salary advance,
+health, safety — in their own language (Hindi, Bengali, or English). The system understands it,
+confirms it aloud, files it with a ticket number, and a manager sees and acts on it from one
+prioritised dashboard. Replies are translated back and read aloud to the worker. No forms, no
+screens to read, no buttons for the worker.
 
 ---
 
-## 🚀 Run it (one command)
+## Table of contents
 
-You need **Docker** (with Docker Compose). From the project root:
+1. [The problem](#1-the-problem)
+2. [Quick start](#2-quick-start)
+3. [What's in the box](#3-whats-in-the-box)
+4. [Architecture](#4-architecture)
+5. [Call flows](#5-call-flows) — raise a request, check status, manager actions
+6. [Sarvam services & fallbacks](#6-sarvam-services--fallbacks)
+7. [Features](#7-features)
+8. [Run the app on a device](#8-run-the-app-on-a-device)
+9. [API reference](#9-api-reference)
+10. [Tech stack](#10-tech-stack)
+11. [Project docs](#11-project-docs)
+12. [Notes & limitations](#12-notes--limitations)
+
+---
+
+## 1. The problem
+
+In many factories hundreds of workers depend on a single manager for everything, with no HR team
+and no system. Requests get passed by word of mouth, forgotten, or lost in a crowded shift.
+Workers who can't read or write forms, or who hesitate to ask, simply go without. Aawaaz removes
+the barriers of **forms, screens, and language**: the worker only has to show up and speak.
+
+---
+
+## 2. Quick start
+
+You need **Docker** (with Docker Compose). From the repository root, one command builds and starts
+everything — the Java backend **and** the self-hosted face server, in a single container:
 
 ```bash
-docker compose up --build
+SARVAM_API_KEY=your_key docker compose up --build
 ```
 
-Then open the app in a browser:
+- The API comes up on **http://localhost:8080** (in-memory DB, seeded with the manager and the
+  categories). The first build is slow — it bakes in the face-recognition model.
+- **The Sarvam key is optional but recommended.** Without it the app still runs — every Sarvam
+  feature falls back (see [§6](#6-sarvam-services--fallbacks)) — but speech recognition, the smart
+  voice, and translation are all powered by Sarvam, so the real experience needs the key.
+- **Manager login:** `admin` / `admin123`.
 
-**http://localhost:8080**
-
-That's the whole setup — **no `.env` file to edit, no API keys required**. The single
-container runs the backend, the face server, and serves the web app together.
-
-- **Manager login:** `admin` / `admin123`
-- **Workers:** register (with a face photo), then log in by face or by username + PIN.
-
-> **Optional — live translation.** Without a key the app runs fully; worker/manager text is
-> just shown untranslated. To enable Sarvam translation, set a key before starting:
-> ```bash
-> SARVAM_API_KEY=your_key docker compose up --build
-> ```
->
-> **Note on the browser camera.** Face login in the browser needs a secure context, so use
-> `http://localhost:8080` on the machine running Docker. (The full voice + face experience is
-> the Android app; the web UI is the same app served from the backend.)
+Then run the **Flutter app** (the kiosk) pointed at this backend — see
+[§8](#8-run-the-app-on-a-device). The voice + face kiosk is the Android app; opening
+`http://localhost:8080` in a browser is a limited preview only.
 
 ---
 
-## The problem
-
-In many factories, hundreds of workers depend on a single manager for everything, with no HR
-team and no system. Requests get passed by word of mouth, forgotten, or lost in a crowded
-shift. Workers who can't read or write forms, or who hesitate to ask, simply go without.
-
-Aawaaz removes the barriers of forms, screens, and language. A worker walks up, is identified,
-and says what they need. The app repeats it back to confirm, files it under the right
-category, and gives a spoken acknowledgement with a ticket number. The manager opens a
-dashboard, sees every request sorted by what matters most (safety and health first), and
-replies. The worker can later ask for an update and hear the manager's answer read aloud.
-
----
-
-## What's in the box
-
-Aawaaz has two parts that work together:
+## 3. What's in the box
 
 | Part | Path | What it is |
 |---|---|---|
-| **Mobile app** | [`aawaaz-mobile/`](aawaaz-mobile) | A Flutter (Android + web) app — the on-floor voice interface for workers and the dashboard for managers. |
-| **Backend** | [`aawaaz-backend/`](aawaaz-backend) | A Java / Spring Boot service exposing the REST API the app talks to. |
-| **Face server** | [`aawaaz-face/`](aawaaz-face) | A small Python (FastAPI) face-embedding service the backend uses for face login. Runs **inside the backend's container**. |
+| **Mobile app** | [`aawaaz-mobile/`](aawaaz-mobile) | Flutter app — the worker voice kiosk and the manager dashboard. |
+| **Backend** | [`aawaaz-backend/`](aawaaz-backend) | Java / Spring Boot REST + WebSocket API; also relays to Sarvam so API keys stay server-side. |
+| **Face server** | [`aawaaz-face/`](aawaaz-face) | Python (FastAPI) face-embedding service (InsightFace). Runs **inside the backend's container**. |
 
-Translation uses the hosted **Sarvam** API. Supporting documents: [`DESIGN.md`](DESIGN.md)
-(vision) and the `SPEC_*.md` files (detailed specifications).
-
----
-
-## Features
-
-**For workers**
-- **Register** with a username, name, a numeric PIN, a preferred language (Hindi, Bengali, or
-  English), and a **live face photo**.
-- **Log in by face** — show your face to the front camera and the backend recognises you.
-  Username + PIN works as a backup.
-- **File a request by voice** — the app prompts in the worker's language, the worker speaks,
-  and the app reads the request back to confirm before filing it. Each request gets a spoken
-  **ticket number**. (A "type instead" option is available where speech isn't usable.)
-- **Automatic categorization** — requests are sorted into Safety, Health, Early exit, Leave,
-  Salary advance, or Other, with an urgency level.
-- **Check status** — look up a request by its ticket number **by voice** (say the number) or by
-  typing, and hear the current status and the manager's reply read aloud in your own language.
-
-**Automatic translation** — a worker's request is stored in **English** for the manager, and
-the manager's reply is translated back into the **worker's language** for playback.
-
-**For managers**
-- **One prioritized dashboard** of all requests, grouped by day and sorted by category
-  priority (safety and health on top), with an urgency accent for quick scanning.
-- **Reply and resolve** — add a comment and move a request through Open → In progress →
-  Resolved. The worker can then hear that reply.
-- **Tune priorities** — adjust each category's priority; the dashboard re-sorts accordingly.
-
-**Multilingual** — Hindi (`hi-IN`), Bengali (`bn-IN`), and English (`en-IN`), for both speech
-input and spoken output.
+Supporting docs live alongside: [`DESIGN.md`](DESIGN.md), the `SPEC_V*.md` specs, and
+[`FIX_PLAN.md`](FIX_PLAN.md) — see [§11](#11-project-docs).
 
 ---
 
-## How it works
+## 4. Architecture
 
-The worker kiosk is **voice-only and hands-free** — no buttons. Here is exactly what happens,
-step by step, when a worker walks up and says *"I need 2 days of leave."*
+Two user-facing surfaces (the **worker kiosk** and the **manager area**) in one app, talking to one
+backend. The backend is the only thing that holds secrets and talks to Sarvam.
 
 ```
-Face in frame (on-device ML Kit)
-   └─▶ POST /api/auth/face ─▶ face server /embed (InsightFace, 1:N) ─▶ worker (name, language)
-        └─▶ Greeting (device text-to-speech): "Namaste … how can I help?"
-             └─▶ Worker speaks ─▶ record audio ─▶ POST /api/stt ─▶ Sarvam speech-to-text ─▶ text
-                  └─▶ POST /api/intent ─▶ Sarvam LLM (or keyword rules)
-                       ─▶ { intent: RAISE_REQUEST, category: "leave" }
-                       └─▶ Confirm by voice ("You said … correct?") ─▶ yes
-                            └─▶ POST /api/requests ─▶ save ticket + Sarvam translate to English
-                                 └─▶ Speak the ticket number ─▶ reset for the next person
+┌──────────────────────── Flutter app (Android) ────────────────────────┐
+│  Worker kiosk (voice-only, hands-free)      Manager area (login)       │
+│   • camera + ML Kit face presence            • register workers (+face) │
+│   • mic (stream / record)                    • dashboard (filters)      │
+│   • speaks prompts                           • reply / resolve          │
+└───────────────┬───────────────────────────────────────────────────────┘
+                │  REST (http :8080)  +  WebSocket (/ws/stt)
+                ▼
+┌──────────────── Backend container (one image) ────────────────────────┐
+│  Java / Spring Boot                                                    │
+│   • auth, workers, requests, categories   • in-memory DB (H2)          │
+│   • intent (rules + LLM), relays to Sarvam (key stays here)            │
+│        │                                                               │
+│        ├─▶ Python face server (localhost:8000, /embed, InsightFace)    │
+│        └─▶ Sarvam APIs (STT, intent LLM, translate, TTS)  ──▶ internet │
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
-1. **Identify (face).** On-device **ML Kit** detects a face; the app sends one frame to
-   `POST /api/auth/face`, which asks the in-container **face server** (`/embed`, InsightFace) for
-   the embedding and does a 1:N match → returns the worker with their **preferred language**.
-2. **Greet.** The app speaks a greeting in the worker's language using the device's
-   **text-to-speech** (on-device, no network).
-3. **Speech → text (Sarvam).** The app records the utterance and sends it to `POST /api/stt`; the
-   backend forwards it to **Sarvam speech-to-text** and returns the transcript. *(If Sarvam STT is
-   unavailable, the app falls back to the device's own speech recogniser.)*
-4. **Understand the intent (Sarvam LLM).** The app sends the text to `POST /api/intent`. With a
-   Sarvam key, a **Sarvam LLM** classifies it and returns the intent, any ticket number, a cleaned
-   problem text, and the **category** (`safety / health / early_exit / leave / advance / other`).
-   **Without a key, or on any error, the backend falls back to keyword rules** — so it always
-   works. Urgency is derived from the category (safety/health = high, else normal).
-5. **Confirm by voice.** The app reads the request back and listens for **yes/no** (hi/bn/en). On
-   "no" it re-asks; nothing is filed until the worker confirms.
-6. **File the ticket (Sarvam translate).** The app calls `POST /api/requests`; the backend **saves**
-   the request (its id is the ticket number) and **translates the text to English** via **Sarvam**
-   so the manager reads English. The app then **speaks the ticket number**.
-7. **Status checks** work the same way by voice ("what's the status of ticket 2?") → the backend
-   returns the status and the manager's reply, **translated back into the worker's language**.
+- **On-device** (no network): camera & ML Kit face *presence* detection, yes/no detection.
+- **Self-hosted**: the face server (1:N face match on embeddings) — inside the same container.
+- **Sarvam (via the backend)**: speech-to-text, intent/category LLM, translation, text-to-speech.
+- **Keys never leave the backend** — the app streams/relays through it.
 
-**Who does what**
+---
 
-| Step | Runs on | Sarvam call |
+## 5. Call flows
+
+### 5.1 Worker raises a request (voice → ticket)
+
+The kiosk is **hands-free**. A worker walks up and says *"I need 2 days of leave."*
+
+```
+1 Face appears ─ ML Kit (on-device) ─▶ POST /api/auth/face ─▶ face server /embed (1:N)
+                                        └─▶ worker { name, language, employeeId }
+2 Greet ─ Sarvam TTS (POST /api/tts) speaks "Namaste …, how can I help?" in their language
+3 Listen ─ mic streams to the relay (WS /ws/stt) ─▶ Sarvam realtime STT (server-side VAD)
+           └─▶ final transcript  (fallback: record ─▶ POST /api/stt ─▶ device STT)
+4 Understand ─ POST /api/intent ─▶ rules decide intent instantly; Sarvam LLM adds the category
+               └─▶ { RAISE_REQUEST, category: "leave" }
+5 Confirm ─ TTS reads back what they said ─▶ listen for yes/no (on "no", re-ask)
+6 File ─ POST /api/requests ─▶ save ticket; Sarvam translates the text to English for the manager
+7 Acknowledge ─ TTS speaks the ticket number ─▶ brief result ─▶ reset for the next person
+```
+
+### 5.2 Worker checks a request's status (voice)
+
+Same start (face → greet → listen). The intent comes back `CHECK_STATUS`; then:
+
+```
+• Ask for the number ─ TTS "please tell me your ticket number"
+• Hear it ─ STT ─▶ parse the number (spoken words like "एक" too; LLM backstop for odd/compound)
+            └─ if not understood, re-ask once (don't restart the whole conversation)
+• Look up ─ GET /api/requests/{id}
+• Speak the status + the manager's reply, translated into the worker's language
+```
+
+### 5.3 Manager registers a worker
+
+Behind the manager login (a discreet entry on the kiosk; never a worker-facing button):
+
+```
+Manager login (admin/admin123) ─▶ Register worker
+  • name, phone (+91 + 10 digits), language, live face photo
+  ─▶ POST /api/workers ─▶ face server /embed → store embedding; auto-generate Employee ID (EMP0007)
+  ─▶ shown back to the manager
+```
+
+### 5.4 Manager replies / resolves
+
+```
+Dashboard (GET /api/requests?date=…) ─ filter All / Pending / Resolved, each with a live count
+  • cards show ticket #, worker name + Employee ID + phone, category, urgency, a colour-coded status
+  • grouped by the local day (Asia/Kolkata), safety/health first
+Open a card ─▶ add a comment + set status ─▶ PATCH /api/requests/{id}
+  └─▶ the reply is translated into the worker's language (domain-aware, so "leave" = छुट्टी)
+      and read aloud when the worker next checks status
+```
+
+### Who does what / which Sarvam API
+
+| Step | Runs on | Sarvam API |
 |---|---|---|
 | Face presence | Device (ML Kit) | — |
-| Face match | Backend → face server (self-hosted InsightFace) | — |
-| Speech → text | App → backend → Sarvam | `/speech-to-text` |
-| **Intent + category** | App → backend → Sarvam LLM (**or keyword rules**) | `/v1/chat/completions` |
-| Yes/No capture | App → backend → Sarvam | `/speech-to-text` |
-| Store ticket | Backend → in-memory DB | — |
-| Translate (worker↔manager) | Backend → Sarvam | `/translate` |
-| All spoken prompts | Device (text-to-speech) | — |
-
-> **Note on the Sarvam key.** It stays **server-side** (never in the app). It is **optional**:
-> without it the kiosk still runs — speech-to-text falls back to the device recogniser, intent
-> falls back to keyword rules, and text is stored untranslated.
-
-The **manager** side is separate (behind a login): register workers (with a face photo) and the
-prioritised dashboard to reply/resolve. Scanning only ever runs on the kiosk home screen.
+| Face match (1:N) | Backend → face server (self-hosted InsightFace) | — |
+| Speech → text | App → relay → Sarvam (streaming; batch fallback) | `/speech-to-text-realtime` · `/speech-to-text` |
+| Intent + category | Backend rules **+** Sarvam LLM | `/v1/chat/completions` |
+| Spoken prompts | App → backend → Sarvam TTS (device TTS fallback) | `/text-to-speech` |
+| Translate (worker ↔ manager) | Backend → Sarvam (reply uses the chat LLM, domain-aware) | `/translate` · `/v1/chat/completions` |
+| Yes/No detection | Device | — |
+| Store / read tickets, Employee ID | Backend → in-memory DB | — |
 
 ---
 
-## Getting started
+## 6. Sarvam services & fallbacks
 
-You need two things running: the **backend** (the API) and the **app** (on an emulator or an
-Android phone). Start the backend first.
+The Sarvam API key **stays server-side** (never shipped in the app) and is **optional** — every
+feature degrades gracefully so the kiosk always works:
 
-### Prerequisites
-- **Java 17+** (for the backend; the Maven wrapper is bundled, so Maven itself isn't needed).
-- **Flutter SDK** 3.35.x ([install guide](https://docs.flutter.dev/get-started/install)).
-- An **Android device or emulator**. For a physical phone, keep it on the same Wi-Fi as the
-  computer running the backend.
+| Sarvam feature | How it's used | Fallback when the key/service is unavailable |
+|---|---|---|
+| **Streaming STT** (`saaras:v4`) | App streams mic audio to the backend WebSocket relay (`/ws/stt`); Sarvam's server-side VAD ends the turn and returns the transcript in near-real-time. | Batch STT (`POST /api/stt`, `saaras:v3`) → then the device's on-device recogniser. |
+| **Intent + category** (`sarvam-105b`) | Backend keyword rules decide the intent instantly (status checks need no LLM); the LLM adds the category and cleans natural speech. | Keyword rules only; category falls back to on-device keyword matching. |
+| **Translation** | Worker's request → English (`/translate`) for the manager; manager's reply → worker's language via the **chat LLM with a workplace/HR prompt** (so "leave" = holiday, not foliage). | Plain `/translate`; and if that's off too, the original text is stored/shown untranslated. |
+| **Text-to-speech** (`bulbul`) | Spoken prompts are synthesised by Sarvam (`POST /api/tts`) and cached per prompt. | The device's own text-to-speech. |
 
-### 1. Run the backend
+---
 
-```bash
-cd aawaaz-backend
-./mvnw spring-boot:run
-```
+## 7. Features
 
-The API starts on **`http://localhost:8080`**. It uses an in-memory database that is created
-fresh on each start and seeded with the default manager and the category list. Check it's up:
+**Worker kiosk** (voice-only, no buttons)
+- **Face login** — 1:N recognition; the kiosk greets the worker by name in their language.
+- **Raise a request by voice** — speak naturally; the app confirms by voice before filing and
+  speaks back a **ticket number**.
+- **Automatic category + urgency** — Safety, Health, Early exit, Leave, Salary advance, Other
+  (safety/health are high urgency).
+- **Check status by voice** — say your ticket number and hear the current status and the manager's
+  reply, in your own language.
 
-```bash
-curl http://localhost:8080/actuator/health
-```
+**Manager area** (behind `admin` / `admin123`)
+- **Register workers** — name, phone (`+91` + 10 digits), language, and a live face photo;
+  an **Employee ID** (`EMP####`) is generated automatically.
+- **Dashboard** — the day's requests, **filterable** by All / Pending / Resolved (with counts),
+  sorted by category priority (safety/health first), each card showing the worker's **Employee ID
+  and phone**, a colour-coded status, category and urgency. Grouped by the local day.
+- **Reply & resolve** — add a comment and move a request Open → In progress → Resolved; the comment
+  is translated and read back to the worker.
+- **Tune category priorities** — the dashboard re-sorts accordingly.
 
-**Translation** (worker speech → English for the manager; manager reply → the worker's
-language) uses the [Sarvam](https://sarvam.ai) API. Provide a key via the environment to enable
-it; without it, text is stored/shown untranslated:
+**Languages:** Hindi (`hi-IN`), Bengali (`bn-IN`), English (`en-IN`) — for both speech in and out.
 
-```bash
-SARVAM_API_KEY=your_key_here ./mvnw spring-boot:run
-```
+---
 
-> `./mvnw spring-boot:run` starts only the Java backend — fine for the voice + translation
-> flows. **Face login also needs the face server running.** The easiest way to get everything
-> (backend + face server) is **Docker** — see [Running with Docker](#running-with-docker).
+## 8. Run the app on a device
 
-Run the backend tests with:
+The backend (from [§2](#2-quick-start)) must be running first. The kiosk is the **Android app**.
 
-```bash
-cd aawaaz-backend
-./mvnw test
-```
+**Prerequisites:** Flutter SDK 3.35.x, and an Android device/emulator on the **same Wi-Fi** as the
+backend machine.
 
-### 2. Point the app at the backend
-
-The app reads the backend address from [`aawaaz-mobile/.env`](aawaaz-mobile/.env):
+**1. Point the app at the backend** — edit [`aawaaz-mobile/.env`](aawaaz-mobile/.env):
 
 ```
 API_SCHEME=http
-API_HOST=10.0.2.2
+API_HOST=192.168.1.50   # your computer's LAN IP (hostname -I); use 10.0.2.2 for an emulator
 API_PORT=8080
 ```
 
-Set `API_HOST` for your target:
-- **Android emulator** → `10.0.2.2` (this is the host machine as seen from the emulator).
-- **Physical phone (same Wi-Fi)** → your computer's LAN IP, e.g. `192.168.1.50`
-  (find it with `hostname -I`).
+`.env` is read at launch, so do a full restart after changing it. (`.env` is git-ignored — it's
+your machine's address, not a secret.)
 
-`.env` is read when the app launches, so after changing it do a full restart of the app.
-
-### 3. Run the app
+**2. Run it:**
 
 ```bash
 cd aawaaz-mobile
 flutter pub get
-flutter run
+flutter run          # add -d <device-id> if several devices are connected
 ```
 
-If more than one device is connected, target one explicitly, e.g.
-`flutter run -d <device-id>` (list them with `flutter devices`).
+Grant **camera + microphone** permissions on first launch. To register the first worker, open the
+discreet **manager** entry (top-right) → log in → **Register worker**.
 
-**In a browser (web):** the app also builds for the web.
+**Tests / analysis:**
 
 ```bash
-cd aawaaz-mobile
-flutter run -d chrome          # or: flutter build web  → serve build/web/
+cd aawaaz-mobile && flutter analyze && flutter test   # app
+cd aawaaz-backend && ./mvnw test                      # backend
 ```
-
-For the web build set `API_HOST=localhost` (a browser can't use the emulator's `10.0.2.2`). The
-backend enables CORS for this. Microphone/speech works on `http://localhost` or HTTPS (Chrome
-recommended); the "type instead" options cover anything speech can't.
-
-Analyze and test the app:
-
-```bash
-cd aawaaz-mobile
-flutter analyze
-flutter test
-```
-
-### Default manager login
-- **Username:** `admin`
-- **Password:** `admin123`
 
 ---
 
-## Using the app
+## 9. API reference
 
-**As a worker**
-1. On the home screen, tap **Register (new worker)**: enter username, name, numeric PIN and
-   language, then **Capture face** with the front camera.
-2. Tap **Register a request** → **Scan face** (or use username + PIN), then speak your request
-   when prompted. Confirm it when the app reads it back — you'll get a ticket number.
-3. Tap **Check request status** → log in → **say your ticket number** (or type it) and hear the
-   current status and any manager reply, in your own language.
-
-**As a manager**
-1. Tap **Manager** and log in with `admin` / `admin123`.
-2. Review the day's requests (safety/health first). Tap one to add a comment and set its
-   status. Use the date picker to view other days and pull down to refresh.
-3. Use the priorities screen to adjust how categories are ranked.
-
----
-
-## API reference
-
-Base URL: `http://<host>:8080`. All JSON.
+Base URL `http://<host>:8080`, JSON. The Sarvam-backed endpoints return **503** when no key is set
+so the app can fall back.
 
 | Method & path | Purpose |
 |---|---|
-| `POST /api/auth/login` | Log in (manager or worker) by username + password. |
+| `POST /api/auth/login` | Manager (or worker) login by username + password. |
 | `POST /api/auth/face` | Log in a worker by face photo (1:N match). |
-| `POST /api/stt` | Speech-to-text (Sarvam). 503 if no key → app uses device STT. |
-| `POST /api/intent` | Classify an utterance → intent + ticket no. + category (Sarvam LLM, or keyword rules). |
-| `POST /api/workers` | Register a worker (optionally enrolling a face). |
+| `POST /api/workers` | Register a worker (phone + face); returns the generated Employee ID. |
 | `POST /api/requests` | File a request. |
-| `GET /api/requests?date=YYYY-MM-DD` | Manager listing for a day (priority-sorted). |
+| `GET /api/requests?date=YYYY-MM-DD` | Dashboard listing for a day (priority-sorted, grouped by local tz). |
 | `GET /api/requests?workerId={id}` | A worker's own requests. |
-| `GET /api/requests/{id}` | Look up a single request by ticket number. |
+| `GET /api/requests/{id}` | Look up one request by ticket number. |
 | `PATCH /api/requests/{id}` | Manager update: status and/or comment. |
-| `GET /api/categories` | List categories with priorities. |
-| `PUT /api/categories/{key}/priority` | Set a category's priority. |
+| `POST /api/intent` | Classify an utterance → intent + ticket no. + category (rules + Sarvam LLM). |
+| `POST /api/stt` | Batch speech-to-text (Sarvam). |
+| `WS /ws/stt?lang=…` | Realtime STT relay → Sarvam streaming (server-side VAD). |
+| `POST /api/tts` | Text-to-speech (Sarvam Bulbul) → base64 WAV. |
+| `GET /api/categories` · `PUT /api/categories/{key}/priority` | List / re-prioritise categories. |
+| `POST /api/debug/event` | Live conversation trace in the backend log (debug aid). |
 | `GET /actuator/health` | Service health check. |
 
 ---
 
-## Running with Docker
+## 10. Tech stack
 
-From the repository root, one command builds and starts everything (the Java backend **and**
-the self-hosted face server, in a single container):
-
-```bash
-docker compose up --build
-```
-
-The API comes up on **`http://localhost:8080`** (in-memory DB, seeded with `admin`/`admin123`
-and the categories); the face server runs inside the same container. The mobile/web app then
-points its `API_HOST` at this host. The first build is slow — it bakes in the face model.
-
-**Translation** is optional: provide a Sarvam key and `docker compose` picks it up automatically
-— either export it, or copy `.env.example` to `.env` and fill it in:
-
-```bash
-export SARVAM_API_KEY=your_key_here    # (or: cp .env.example .env && edit)
-docker compose up --build
-```
-
-Without a key the app still runs; text is just stored/shown untranslated. The backend needs
-outbound HTTPS to `api.sarvam.ai` for live translation.
+- **App:** Flutter (Android + web). `camera` + `google_mlkit_face_detection` (face presence),
+  `record` (mic streaming / recording), `web_socket_channel` (streaming STT), `audioplayers`
+  (Sarvam TTS playback), `speech_to_text` + `flutter_tts` (device fallbacks), `provider`,
+  `http`, `flutter_dotenv`.
+- **Backend:** Java 17, Spring Boot 4 (Web MVC + WebSocket, Spring Data JPA), H2 in-memory DB,
+  BCrypt. Relays to the **Sarvam** APIs (STT, chat LLM, translate, TTS).
+- **Face server:** Python (FastAPI) + **InsightFace / ArcFace (ONNX, CPU)**; the backend does the
+  1:N cosine match. Packaged in the **same container** as the backend.
 
 ---
 
-## Tech stack
+## 11. Project docs
 
-- **App:** Flutter (Android + web), `provider` for state, `speech_to_text` + `flutter_tts` for
-  voice, `camera` for face capture, `http` + `flutter_dotenv` for backend calls.
-- **Backend:** Java 17, Spring Boot 4 (Spring Web MVC, Spring Data JPA), H2 in-memory
-  database, BCrypt password hashing. Translation via the **Sarvam** API.
-- **Face server:** Python (FastAPI) + **InsightFace / ArcFace (ONNX, CPU)** for embeddings;
-  the backend does the 1:N cosine match. Packaged in the same container as the backend.
+- [`DESIGN.md`](DESIGN.md) — the product vision.
+- `SPEC_V1.md … SPEC_V8.md` — the spec for each build increment (V1 app → V2 backend →
+  V3 integration → V4 translation/voice → V5 face → V6 voice kiosk → V8 Employee ID + dashboard).
+- [`FIX_PLAN.md`](FIX_PLAN.md) — the device-testing fine-tuning plan (number parsing, translation,
+  latency via Sarvam streaming STT + TTS).
 
 ---
 
-## Notes
+## 12. Notes & limitations
 
-- The backend database is **in-memory**: all data (except the seeded manager and categories)
-  resets each time the backend restarts.
-- Speech uses the Android on-device engines, so the `hi-IN` / `bn-IN` / `en-IN` voices should
-  be installed on the device (Settings → Languages & input → voice). Where a voice isn't
-  available, use the app's "type instead" option.
-- For local development the app talks to the backend over plain HTTP; cleartext traffic is
-  enabled for that purpose.
-- **Face login** is Android-only and has no liveness/anti-spoofing check (hackathon scope); face
-  embeddings live in the in-memory DB, so they also reset on restart. Username + PIN is the backup.
+- **In-memory database** — all data (except the seeded manager and categories) resets each time the
+  backend restarts. Face embeddings live here too, so they also reset.
+- **Timezone** — the dashboard groups tickets by `app.timezone` (default `Asia/Kolkata`); override
+  with `APP_TIMEZONE` for another region. Timestamps are stored in UTC.
+- **Face login** is Android-only and has **no liveness/anti-spoofing** (hackathon scope). The face
+  server stores only the embedding, not the photo.
+- **Network** — for local development the app talks to the backend over plain HTTP; cleartext is
+  enabled for that. Live Sarvam features need outbound HTTPS/WSS to `api.sarvam.ai`.
+- **Web build** — the app can build for the web, but the full voice + face kiosk experience is the
+  Android app; the browser serves a limited preview.
