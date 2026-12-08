@@ -240,7 +240,8 @@ feature degrades gracefully so the kiosk always works:
 **Design** — a modern, branded UI in the **"Sunset"** palette (deep-blue → purple → coral), forced
 light, with large tap targets and rounded, high-contrast controls for the factory floor.
 
-**Languages:** Hindi (`hi-IN`), Bengali (`bn-IN`), English (`en-IN`) — for both speech in and out.
+**Languages:** Hindi (`hi-IN`), Bengali (`bn-IN`), Kannada (`kn-IN`), Tamil (`ta-IN`),
+Telugu (`te-IN`), Odia (`od-IN`), English (`en-IN`) — for both speech in and out.
 
 ---
 

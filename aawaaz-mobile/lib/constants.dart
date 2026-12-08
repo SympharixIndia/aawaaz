@@ -19,9 +19,14 @@ class AppLanguage {
   const AppLanguage(this.code, this.label);
 }
 
-/// Languages supported in V1.
+/// Languages the kiosk can prompt and listen in (all supported by Sarvam
+/// STT / TTS / translate). Note: Sarvam uses `od-IN` for Odia.
 const List<AppLanguage> supportedLanguages = [
   AppLanguage('hi-IN', 'हिन्दी (Hindi)'),
   AppLanguage('bn-IN', 'বাংলা (Bengali)'),
+  AppLanguage('kn-IN', 'ಕನ್ನಡ (Kannada)'),
+  AppLanguage('ta-IN', 'தமிழ் (Tamil)'),
+  AppLanguage('te-IN', 'తెలుగు (Telugu)'),
+  AppLanguage('od-IN', 'ଓଡ଼ିଆ (Odia)'),
   AppLanguage('en-IN', 'English'),
 ];

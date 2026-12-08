@@ -35,8 +35,9 @@ public class IntentService {
     private static final Logger log = LoggerFactory.getLogger(IntentService.class);
 
     private static final String SYSTEM_PROMPT = """
-            You classify a factory worker's message for a helpdesk kiosk. The worker speaks Hindi,
-            Bengali, or English. Respond with ONLY a JSON object, no prose, no markdown:
+            You classify a factory worker's message for a helpdesk kiosk. The worker speaks one of
+            Hindi, Bengali, Kannada, Tamil, Telugu, Odia, or English. Respond with ONLY a JSON
+            object, no prose, no markdown:
             {"intent": "RAISE_REQUEST" | "CHECK_STATUS", "ticketNumber": <integer or null>, "requestText": <string or null>, "category": <string or null>}
             - RAISE_REQUEST: the worker asks for something new or states a problem. Set requestText
               to a concise, cleaned version of their problem in the SAME language they used;
