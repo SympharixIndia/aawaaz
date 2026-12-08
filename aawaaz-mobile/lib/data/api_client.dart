@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -49,6 +50,27 @@ class ApiClient {
 
   Future<dynamic> delete(String path) =>
       _send(() => _client.delete(_uri(path), headers: _jsonHeaders));
+
+  /// Fetches raw bytes (e.g. a file download) rather than JSON. Throws [ApiException]
+  /// on a non-2xx status or a connection failure.
+  Future<Uint8List> getBytes(String path, {Map<String, dynamic>? query}) async {
+    final http.Response res;
+    try {
+      res = await _client.get(_uri(path, query), headers: const {'Accept': '*/*'});
+    } catch (e) {
+      throw ApiException(0, 'Cannot reach the server. Check your connection.');
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return res.bodyBytes;
+    }
+    dynamic body;
+    try {
+      body = res.body.isEmpty ? null : jsonDecode(res.body);
+    } catch (_) {
+      body = null;
+    }
+    throw ApiException(res.statusCode, _errorMessage(body));
+  }
 
   Future<dynamic> _send(Future<http.Response> Function() call) async {
     final http.Response res;

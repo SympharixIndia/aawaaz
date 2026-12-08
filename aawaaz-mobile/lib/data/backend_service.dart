@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../models/category.dart';
 import '../models/query.dart';
@@ -102,6 +103,15 @@ class BackendService {
       status: (s == null || s == 'NONE') ? null : ApiParse.status(s),
       comment: (m['comment'] as String?)?.trim() ?? '',
     );
+  }
+
+  /// Downloads the manager Excel export (.xlsx bytes). Optional from/to date range
+  /// (inclusive); omitted → all tickets. The active-worker roster is always included.
+  Future<Uint8List> exportRequestsXlsx({DateTime? from, DateTime? to}) async {
+    final q = <String, dynamic>{};
+    if (from != null) q['from'] = _ymd(from);
+    if (to != null) q['to'] = _ymd(to);
+    return _api.getBytes('/api/export/requests.xlsx', query: q);
   }
 
   /// Fire-and-forget conversation trace for live backend-terminal debugging.

@@ -232,6 +232,9 @@ feature degrades gracefully so the kiosk always works:
 - **Automatic voice callback** — when a manager records a decision, Aawaaz **phones the worker**
   and, when they press 1, plays the decision in their own language. Optional (configured via the
   dialer env vars); a *"Worker called"* badge appears on the card.
+- **Export to Excel & date-range reports** — download an `.xlsx` of the worker roster **+** tickets
+  for any date range (two sheets tied by Employee ID — HRMS-friendly), and query tickets between two
+  dates via the API. Shared straight from the dashboard via the OS share sheet.
 - **Tune category priorities** — the dashboard re-sorts accordingly.
 
 **Design** — a modern, branded UI in the **"Sunset"** palette (deep-blue → purple → coral), forced
@@ -292,6 +295,8 @@ so the app can fall back.
 | `GET /api/workers` | List active workers (manager worker-management). |
 | `PATCH /api/workers/{id}` | Update a worker's details (name, phone, language, username, PIN, face). |
 | `DELETE /api/workers/{id}` | Deactivate a worker (soft-delete; history kept). |
+| `GET /api/requests?from=YYYY-MM-DD&to=YYYY-MM-DD` | Tickets created in a date range (inclusive, IST). |
+| `GET /api/export/requests.xlsx?from=…&to=…` | Download an `.xlsx` (Workers + Tickets sheets). |
 | `POST /api/requests` | File a request. |
 | `GET /api/requests?date=YYYY-MM-DD` | Dashboard listing for a day (priority-sorted, grouped by local tz). |
 | `GET /api/requests?workerId={id}` | A worker's own requests. |
@@ -331,6 +336,7 @@ so the app can fall back.
 - [`CALL_NOTIFICATION_PLAN.md`](CALL_NOTIFICATION_PLAN.md) — the decision voice-callback design.
 - [`WORKER_MANAGEMENT_PLAN.md`](WORKER_MANAGEMENT_PLAN.md) — the worker list / edit / deactivate design.
 - [`VOICE_DISPOSITION_PLAN.md`](VOICE_DISPOSITION_PLAN.md) — the manager-replies-by-voice design.
+- [`EXPORT_AND_REPORT_API_PLAN.md`](EXPORT_AND_REPORT_API_PLAN.md) — the Excel export + date-range report design.
 
 ---
 

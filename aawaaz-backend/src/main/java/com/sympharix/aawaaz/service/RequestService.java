@@ -102,7 +102,26 @@ public class RequestService {
         } else {
             base = requests.findAll();
         }
+        return filterAndSort(base, status, categoryKey);
+    }
 
+    /**
+     * Manager listing for a date range: every ticket created between {@code from} 00:00 and
+     * (to + 1 day) 00:00 in the configured zone (inclusive of both days), filtered/sorted like
+     * {@link #list}. Used by the date-range report and the Excel export.
+     */
+    public List<Request> listRange(LocalDate from, LocalDate to, RequestStatus status,
+            String categoryKey) {
+        Instant start = from.atStartOfDay(zone).toInstant();
+        Instant end = to.plusDays(1).atStartOfDay(zone).toInstant();
+        List<Request> base =
+                requests.findByCreatedAtGreaterThanEqualAndCreatedAtLessThan(start, end);
+        return filterAndSort(base, status, categoryKey);
+    }
+
+    /** Shared filter (status/category) + sort (category priority, then newest first). */
+    private List<Request> filterAndSort(List<Request> base, RequestStatus status,
+            String categoryKey) {
         Map<String, Integer> priority = categories.findAll().stream()
                 .collect(Collectors.toMap(Category::getCategoryKey, Category::getPriority));
 
