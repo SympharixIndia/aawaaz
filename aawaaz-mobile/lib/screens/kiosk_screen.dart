@@ -751,12 +751,20 @@ class _KioskScreenState extends State<KioskScreen>
       'nahi', 'nahin', 'galat', // romanised
       'না', 'নেই', 'নয়', 'ভুল', // Bengali: na / nei / noy / bhul
       'नहीं', 'नही', 'ना', 'गलत', // Devanagari
+      'ಇಲ್ಲ', 'ಬೇಡ', 'ಅಲ್ಲ', 'illa', 'beda', // Kannada
+      'இல்லை', 'வேண்டாம்', 'illai', // Tamil
+      'కాదు', 'వద్దు', 'లేదు', 'kaadu', 'vaddu', 'ledu', // Telugu
+      'ନା', 'ନାହିଁ', // Odia
     ];
     const yes = [
       'yes', 'yeah', 'yep', 'yup', 'correct', 'right', 'okay', 'ok', 'sure',
       'haan', 'haa', 'han', 'ji', 'sahi', 'theek', 'thik', 'bilkul', // romanised
       'হ্যাঁ', 'হ্যা', 'ঠিক', 'সঠিক', 'আচ্ছা', // Bengali
       'हाँ', 'हां', 'हा', 'जी', 'सही', 'ठीक', 'बिल्कुल', // Devanagari
+      'ಹೌದು', 'ಸರಿ', 'ಆಯಿತು', 'ಆಗಲಿ', 'haudu', // Kannada
+      'ஆம்', 'சரி', 'ஆமாம்', 'aamaam', // Tamil
+      'అవును', 'సరే', 'ఒప్పు', 'avunu', 'sare', // Telugu
+      'ହଁ', 'ଠିକ୍', 'ହେଉ', // Odia
     ];
     if (no.any((w) => t.contains(w))) return false;
     if (yes.any((w) => t.contains(w))) return true;

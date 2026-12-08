@@ -26,6 +26,22 @@ void main() {
           isNot(Prompts.forLanguage('en-IN').pending));
     });
 
+    test('new languages resolve to their own strings (not English fallback)', () {
+      final en = Prompts.forLanguage('en-IN');
+      for (final code in ['kn-IN', 'ta-IN', 'te-IN', 'od-IN']) {
+        final p = Prompts.forLanguage(code);
+        // A real entry exists → its key strings differ from English.
+        expect(p.ask, isNot(en.ask), reason: '$code ask should be localized');
+        expect(p.listening, isNot(en.listening),
+            reason: '$code listening should be localized');
+        expect(p.yes, isNotEmpty);
+        expect(p.no, isNotEmpty);
+        // The summary builder fills placeholders in the localized template.
+        final s = p.myStatus(total: 3, resolved: 1, latestText: 'x', latestReply: null);
+        expect(s, isNot(contains('{')), reason: '$code placeholders filled');
+      }
+    });
+
     test('myStatus: single request reads the one-request summary + reply', () {
       final p = Prompts.forLanguage('en-IN');
       final s = p.myStatus(

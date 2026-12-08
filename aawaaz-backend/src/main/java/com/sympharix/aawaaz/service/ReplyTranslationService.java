@@ -88,6 +88,10 @@ public class ReplyTranslationService {
         return switch (code == null ? "" : code) {
             case "hi-IN" -> "Hindi";
             case "bn-IN" -> "Bengali";
+            case "kn-IN" -> "Kannada";
+            case "ta-IN" -> "Tamil";
+            case "te-IN" -> "Telugu";
+            case "od-IN" -> "Odia";
             case "en-IN" -> "English";
             default -> code;
         };

@@ -33,10 +33,15 @@ int? parseSpokenTicket(String input) {
   return buf.isEmpty ? null : int.tryParse(buf.toString());
 }
 
-/// Devanagari (०–९) and Bengali (০–৯) digit code points → '0'..'9'.
+/// Indic digit code points → '0'..'9' (Devanagari, Bengali, Kannada, Tamil,
+/// Telugu, Odia).
 String? _indicDigit(int rune) {
   if (rune >= 0x0966 && rune <= 0x096F) return '${rune - 0x0966}'; // Devanagari
   if (rune >= 0x09E6 && rune <= 0x09EF) return '${rune - 0x09E6}'; // Bengali
+  if (rune >= 0x0CE6 && rune <= 0x0CEF) return '${rune - 0x0CE6}'; // Kannada
+  if (rune >= 0x0BE6 && rune <= 0x0BEF) return '${rune - 0x0BE6}'; // Tamil
+  if (rune >= 0x0C66 && rune <= 0x0C6F) return '${rune - 0x0C66}'; // Telugu
+  if (rune >= 0x0B66 && rune <= 0x0B6F) return '${rune - 0x0B66}'; // Odia
   return null;
 }
 
@@ -51,4 +56,16 @@ const Map<String, String> _wordDigits = {
   // Bengali
   'শূন্য': '0', 'এক': '1', 'দুই': '2', 'তিন': '3', 'চার': '4',
   'পাঁচ': '5', 'ছয়': '6', 'সাত': '7', 'আট': '8', 'নয়': '9',
+  // Kannada
+  'ಸೊನ್ನೆ': '0', 'ಒಂದು': '1', 'ಎರಡು': '2', 'ಮೂರು': '3', 'ನಾಲ್ಕು': '4',
+  'ಐದು': '5', 'ಆರು': '6', 'ಏಳು': '7', 'ಎಂಟು': '8', 'ಒಂಬತ್ತು': '9',
+  // Tamil
+  'பூஜ்யம்': '0', 'ஒன்று': '1', 'இரண்டு': '2', 'மூன்று': '3', 'நான்கு': '4',
+  'ஐந்து': '5', 'ஆறு': '6', 'ஏழு': '7', 'எட்டு': '8', 'ஒன்பது': '9',
+  // Telugu
+  'సున్నా': '0', 'ఒకటి': '1', 'రెండు': '2', 'మూడు': '3', 'నాలుగు': '4',
+  'ఐదు': '5', 'ఆరు': '6', 'ఏడు': '7', 'ఎనిమిది': '8', 'తొమ్మిది': '9',
+  // Odia
+  'ଶୂନ୍ୟ': '0', 'ଏକ': '1', 'ଦୁଇ': '2', 'ତିନି': '3', 'ଚାରି': '4',
+  'ପାଞ୍ଚ': '5', 'ଛଅ': '6', 'ସାତ': '7', 'ଆଠ': '8', 'ନଅ': '9',
 };
