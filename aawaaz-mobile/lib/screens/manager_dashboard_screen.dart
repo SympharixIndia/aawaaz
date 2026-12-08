@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../data/api_client.dart';
 import '../data/backend_service.dart';
@@ -96,6 +100,47 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     }
   }
 
+  static const _xlsxMime =
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  /// Pick a from/to range (default = the selected day), download the .xlsx from the
+  /// backend, and hand it to the OS share sheet (email / WhatsApp / save).
+  Future<void> _export() async {
+    final range = await showDateRangePicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: _date, end: _date),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now().add(const Duration(days: 1)),
+    );
+    if (range == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('Preparing Excel…')));
+    try {
+      final bytes =
+          await _backend.exportRequestsXlsx(from: range.start, to: range.end);
+      final name = 'aawaaz-${_ymd(range.start)}_${_ymd(range.end)}.xlsx';
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/$name');
+      await file.writeAsBytes(bytes);
+      if (!mounted) return;
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: _xlsxMime, name: name)],
+        subject: 'Aawaaz export',
+      );
+    } on ApiException catch (e) {
+      if (mounted) messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('Could not export.')));
+      }
+    }
+  }
+
+  static String _ymd(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -107,6 +152,11 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             icon: const Icon(Icons.people_alt_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                 builder: (_) => const WorkerListScreen())),
+          ),
+          IconButton(
+            tooltip: 'Export to Excel',
+            icon: const Icon(Icons.file_download_outlined),
+            onPressed: _export,
           ),
           IconButton(
             tooltip: 'Pick date',
