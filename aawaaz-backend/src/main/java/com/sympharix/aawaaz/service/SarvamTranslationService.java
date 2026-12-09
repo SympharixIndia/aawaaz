@@ -53,13 +53,13 @@ public class SarvamTranslationService implements TranslationService {
                     "target_language_code", toLang,
                     "model", model);
             @SuppressWarnings("unchecked")
-            Map<String, Object> response = client.post()
+            Map<String, Object> response = SarvamHttp.callOnceRetrying(() -> client.post()
                     .uri("/translate")
                     .header("api-subscription-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()
-                    .body(Map.class);
+                    .body(Map.class));
             Object translated = response == null ? null : response.get("translated_text");
             String result = translated == null ? null : translated.toString();
             // Fallback: if the API gave no usable translation, store the original text.

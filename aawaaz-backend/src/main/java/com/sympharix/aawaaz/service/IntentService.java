@@ -123,13 +123,13 @@ public class IntentService {
                             Map.of("role", "system", "content", SYSTEM_PROMPT),
                             Map.of("role", "user", "content", text)));
             @SuppressWarnings("unchecked")
-            Map<String, Object> resp = client.post()
+            Map<String, Object> resp = SarvamHttp.callOnceRetrying(() -> client.post()
                     .uri(chatPath)
                     .header("api-subscription-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()
-                    .body(Map.class);
+                    .body(Map.class));
             String content = extractContent(resp);
             if (content == null || content.isBlank()) {
                 return null;
