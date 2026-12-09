@@ -62,13 +62,13 @@ public class SttService {
         });
 
         @SuppressWarnings("unchecked")
-        Map<String, Object> resp = client.post()
+        Map<String, Object> resp = SarvamHttp.callOnceRetrying(() -> client.post()
                 .uri(path)
                 .header("api-subscription-key", apiKey)
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(body)
                 .retrieve()
-                .body(Map.class);
+                .body(Map.class));
         Object transcript = resp == null ? null : resp.get("transcript");
         String text = transcript == null ? "" : transcript.toString();
         log.debug("Sarvam STT -> {} chars", text.length());

@@ -62,13 +62,13 @@ public class TtsService {
             body.put("speaker", speaker);
         }
         @SuppressWarnings("unchecked")
-        Map<String, Object> resp = client.post()
+        Map<String, Object> resp = SarvamHttp.callOnceRetrying(() -> client.post()
                 .uri(path)
                 .header("api-subscription-key", apiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
-                .body(Map.class);
+                .body(Map.class));
         if (resp != null && resp.get("audios") instanceof List<?> audios && !audios.isEmpty()) {
             Object first = audios.get(0);
             return first == null ? null : first.toString();

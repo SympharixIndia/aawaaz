@@ -67,13 +67,13 @@ public class ReplyTranslationService {
                             Map.of("role", "system", "content", system),
                             Map.of("role", "user", "content", text)));
             @SuppressWarnings("unchecked")
-            Map<String, Object> resp = client.post()
+            Map<String, Object> resp = SarvamHttp.callOnceRetrying(() -> client.post()
                     .uri(path)
                     .header("api-subscription-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()
-                    .body(Map.class);
+                    .body(Map.class));
             String out = extractContent(resp);
             return (out != null && !out.isBlank())
                     ? out.trim()
