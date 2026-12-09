@@ -180,16 +180,21 @@ class VoiceService {
   /// Streams mic audio to Sarvam realtime STT via the backend relay
   /// (`[wsUrl]/ws/stt?lang=…`) and returns the final transcript. The server does
   /// the VAD / end-of-speech, so this is near-real-time. `connected` is false when
-  /// the relay couldn't be used (no key / connect failed) → the caller falls back
-  /// to batch STT. Streams PCM16 @ 16 kHz mono.
-  Future<({String? text, bool connected})> streamTranscribe({
+  /// the relay couldn't be used → the caller falls back to batch STT. `closeReason`
+  /// is `'stt-not-configured'` only when the backend deliberately closed the socket
+  /// because no Sarvam key is set (a durable reason to stop retrying); any other
+  /// reason (timeout, network blip, server error) is transient — worth retrying next
+  /// time. Streams PCM16 @ 16 kHz mono.
+  Future<({String? text, bool connected, String? closeReason})> streamTranscribe({
     required String wsUrl,
     required String languageCode,
     Duration maxWait = const Duration(seconds: 15),
     void Function(double level)? onLevel,
     void Function(String partial)? onPartial,
   }) async {
-    if (!await _recorder.hasPermission()) return (text: null, connected: false);
+    if (!await _recorder.hasPermission()) {
+      return (text: null, connected: false, closeReason: null);
+    }
     if (await _recorder.isRecording()) await _recorder.stop();
 
     WebSocketChannel? channel;
@@ -235,10 +240,12 @@ class VoiceService {
       final result = await completer.future;
       final closeCode = channel.closeCode;
       final connected = gotMessage || closeCode == null || closeCode == 1000;
-      if (!connected) return (text: null, connected: false);
-      return (text: (result ?? finalText).trim(), connected: true);
+      if (!connected) {
+        return (text: null, connected: false, closeReason: channel.closeReason);
+      }
+      return (text: (result ?? finalText).trim(), connected: true, closeReason: null);
     } catch (_) {
-      return (text: null, connected: false);
+      return (text: null, connected: false, closeReason: null);
     } finally {
       watchdog?.cancel();
       await audioSub?.cancel();

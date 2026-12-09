@@ -86,9 +86,13 @@ class _KioskScreenState extends State<KioskScreen>
   bool _streaming = false; // camera image stream running
   bool _detecting = false; // an ML Kit detect call is in flight
   DateTime _lastDetect = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _streamSttDown = false; // Sarvam realtime relay unavailable → batch STT
-  bool _cloudSttDown = false; // Sarvam batch STT not configured → use device STT
-  bool _ttsDown = false; // Sarvam TTS not configured → use device TTS
+  bool _streamSttDown = false; // Sarvam realtime relay has no key → batch STT
+  bool _cloudSttDown = false; // Sarvam batch STT has no key → device STT
+  bool _ttsDown = false; // Sarvam TTS has no key → device TTS
+  // These three only latch on a durable "not configured" (no Sarvam key) signal —
+  // a transient failure (timeout, network blip) falls back for that one turn only
+  // and retries Sarvam next time, so a brief hiccup can't permanently silence the
+  // Sarvam voice for the rest of the session.
   final Map<String, Uint8List> _ttsCache = {}; // synthesised prompts, by "lang|text"
   final ValueNotifier<double> _level = ValueNotifier(0); // mic loudness for the wave
   String _listenHint = ''; // on-screen hint while listening (matches the spoken prompt)
@@ -452,8 +456,13 @@ class _KioskScreenState extends State<KioskScreen>
             _ttsCache[key] = clip;
           }
         }
-      } on ApiException catch (_) {
-        _ttsDown = true; // not configured / unavailable → device TTS
+      } on ApiException catch (e) {
+        // Only a genuine "not configured" (no Sarvam key) is durable; a transient
+        // failure (timeout, network blip) should retry Sarvam TTS next prompt, not
+        // fall back to device TTS for the rest of the session.
+        if (e.message.contains('not configured')) {
+          _ttsDown = true;
+        }
       } catch (_) {
         // transient synth error — fall through to device TTS this time
       }
@@ -518,10 +527,15 @@ class _KioskScreenState extends State<KioskScreen>
           languageCode: lang,
           onLevel: level,
         );
-        if (!r.connected) {
-          _streamSttDown = true; // relay/key unavailable → batch STT for this session
-        } else {
+        if (r.connected) {
           return (r.text ?? '').trim();
+        }
+        // Only a deliberate "no key configured" close is durable; anything else
+        // (timeout, dropped connection, server error) is transient — retry the
+        // relay next turn instead of falling back to batch STT for the rest of
+        // the session.
+        if (r.closeReason == 'stt-not-configured') {
+          _streamSttDown = true;
         }
       }
       // 2) Batch cloud STT (record → /api/stt).
@@ -537,10 +551,13 @@ class _KioskScreenState extends State<KioskScreen>
             return (await backend.transcribe(audio, lang)).trim();
           }
           // audio == null → recording unavailable; fall through to device STT.
-        } on ApiException catch (_) {
-          // STT unavailable/misconfigured (503, deprecated model, bad audio) →
-          // stop trying cloud for this session and use device STT (no double-listen).
-          _cloudSttDown = true;
+        } on ApiException catch (e) {
+          // Only a genuine "not configured" (no Sarvam key) is durable; a transient
+          // failure (timeout, network blip) should retry cloud STT next turn, not
+          // fall back to device STT for the rest of the session.
+          if (e.message.contains('not configured')) {
+            _cloudSttDown = true;
+          }
         } catch (_) {
           // transient; fall through to device STT this turn.
         }
