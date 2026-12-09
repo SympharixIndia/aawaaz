@@ -162,8 +162,12 @@ class _KioskScreenState extends State<KioskScreen>
 
   Future<void> _initCamera() async {
     // Release any existing controller first so we never contend for the camera.
+    // The old controller's image stream dies with it, so clear _streaming too —
+    // otherwise _beginScanInput() sees a stale `true` and never starts the stream
+    // on the new controller, leaving face detection silently dead.
     final existing = _controller;
     _controller = null;
+    _streaming = false;
     await existing?.dispose();
 
     // Retry a few times: after the registration flow the camera may still be
@@ -218,6 +222,9 @@ class _KioskScreenState extends State<KioskScreen>
   void _startScanning() {
     _sessionToken++;
     _resetTimer?.cancel();
+    // Belt-and-suspenders: a new scan always (re)starts the stream, so never
+    // trust a stale _streaming from a previous controller/session.
+    _streaming = false;
     setState(() {
       _state = _KioskState.scanning;
       _worker = null;
