@@ -54,7 +54,17 @@ final class SarvamHttp {
      * is consistent in one place.
      */
     static RestClient restClient(String baseUrl, Duration readTimeout) {
-        HttpClient http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+        // Pin HTTP/1.1. On HTTP/2 the JDK client multiplexes one long-lived connection to
+        // api.sarvam.ai and reuses it; if that connection silently wedges (peer half-close /
+        // GOAWAY), every later request hangs on a dead stream until the read timeout — a reused
+        // connection has no new connect (connect timeout can't help) and no DNS re-resolve (TTL
+        // cap can't help), which is exactly the "all calls time out at the read limit after an
+        // hour, only a restart fixes it" symptom. HTTP/1.1 connections are discarded when broken
+        // and the keep-alive timeout actually recycles idle ones. (FaceService pins h1 too.)
+        HttpClient http = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(CONNECT_TIMEOUT)
+                .build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(readTimeout);
         return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
