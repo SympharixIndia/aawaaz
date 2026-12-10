@@ -4,7 +4,18 @@
 set -e
 
 # Face server in the background; the backend calls it on localhost:8000.
-uvicorn app:app --host 127.0.0.1 --port 8000 --app-dir /app/face &
+#
+# Thread caps are set ONLY on this line (prefix env applies to this command alone, NOT the JVM
+# below): InsightFace/ONNX on CPU otherwise spawn ~one thread per host core and thrash against the
+# JVM for the shared container CPU, making face identify swing wildly (2s..60s). Capping threads
+# makes identify faster AND consistent, and leaves CPU for the backend. Tune via FACE_CPU_THREADS.
+FACE_CPU_THREADS="${FACE_CPU_THREADS:-2}" \
+FACE_DET_SIZE="${FACE_DET_SIZE:-320}" \
+OMP_NUM_THREADS="${FACE_CPU_THREADS:-2}" \
+OPENBLAS_NUM_THREADS="${FACE_CPU_THREADS:-2}" \
+MKL_NUM_THREADS="${FACE_CPU_THREADS:-2}" \
+NUMEXPR_NUM_THREADS="${FACE_CPU_THREADS:-2}" \
+  uvicorn app:app --host 127.0.0.1 --port 8000 --app-dir /app/face &
 
 # Backend in the foreground (keeps the container alive).
 #
