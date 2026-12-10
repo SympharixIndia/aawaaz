@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -35,9 +34,7 @@ public class SttService {
             @Value("${sarvam.api-key:}") String apiKey,
             @Value("${stt.model:saarika:v2}") String model,
             @Value("${stt.path:/speech-to-text}") String path) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
-        factory.setReadTimeout(Duration.ofSeconds(15)); // audio upload + transcription
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = SarvamHttp.restClient(baseUrl, Duration.ofSeconds(15)); // audio upload + transcription
         this.apiKey = apiKey;
         this.model = model;
         this.path = path;

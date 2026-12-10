@@ -8,7 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -38,9 +37,7 @@ public class ReplyTranslationService {
             @Value("${intent.chat-model:sarvam-105b}") String model,
             @Value("${intent.chat-path:/v1/chat/completions}") String path,
             TranslationService fallback) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
-        factory.setReadTimeout(Duration.ofSeconds(8));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = SarvamHttp.restClient(baseUrl, Duration.ofSeconds(8));
         this.apiKey = apiKey;
         this.model = model;
         this.path = path;

@@ -11,7 +11,6 @@ import java.util.function.Supplier;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -52,10 +51,9 @@ public class SarvamDiagnosticsService {
             @Value("${tts.path:/text-to-speech}") String ttsPath,
             @Value("${tts.speaker:}") String ttsSpeaker,
             @Value("${tts.sample-rate:22050}") int ttsSampleRate) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
-        // Generous so a slow-but-working call still reports (high ms) instead of looking timed out.
-        factory.setReadTimeout(Duration.ofSeconds(20));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        // Generous read timeout so a slow-but-working call still reports (high ms) rather than
+        // looking timed out; the shared connect timeout still fails fast on a dead IP.
+        this.client = SarvamHttp.restClient(baseUrl, Duration.ofSeconds(20));
         this.baseUrl = baseUrl;
         this.apiKey = apiKey;
         this.translateModel = translateModel;

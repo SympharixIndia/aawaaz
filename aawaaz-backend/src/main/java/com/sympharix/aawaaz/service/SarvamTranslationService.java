@@ -7,7 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -32,9 +31,7 @@ public class SarvamTranslationService implements TranslationService {
             @Value("${sarvam.base-url:https://api.sarvam.ai}") String baseUrl,
             @Value("${sarvam.api-key:}") String apiKey,
             @Value("${sarvam.model:sarvam-translate:v1}") String model) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
-        factory.setReadTimeout(Duration.ofSeconds(6)); // this runs on the live kiosk turn
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = SarvamHttp.restClient(baseUrl, Duration.ofSeconds(6)); // live kiosk turn
         this.apiKey = apiKey;
         this.model = model;
     }
