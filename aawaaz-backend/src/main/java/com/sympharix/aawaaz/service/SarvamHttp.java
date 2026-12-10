@@ -2,12 +2,16 @@ package com.sympharix.aawaaz.service;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
 
 /**
  * Runs a Sarvam HTTP call with a single retry when the connection fails <b>before any response
@@ -34,7 +38,26 @@ final class SarvamHttp {
 
     private static final Logger log = LoggerFactory.getLogger(SarvamHttp.class);
 
+    /**
+     * Cap on establishing a TCP/TLS connection to Sarvam. Without it, a connection to a drained /
+     * blackholed IP (e.g. a stale DNS-cached load-balancer IP) hangs for the full read timeout
+     * before failing; 5s makes it fail fast and fall back quickly instead of freezing the kiosk.
+     */
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+
     private SarvamHttp() {
+    }
+
+    /**
+     * A {@link RestClient} for Sarvam with both a connect timeout (fail fast on a dead IP) and the
+     * given read timeout. Every Sarvam service builds its client through here so the timeout policy
+     * is consistent in one place.
+     */
+    static RestClient restClient(String baseUrl, Duration readTimeout) {
+        HttpClient http = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(readTimeout);
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
     }
 
     /** Executes {@code call}, retrying exactly once on a pre-response connection failure. */

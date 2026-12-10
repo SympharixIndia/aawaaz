@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -37,9 +36,7 @@ public class TtsService {
             @Value("${tts.speaker:}") String speaker,
             @Value("${tts.sample-rate:22050}") int sampleRate,
             @Value("${tts.path:/text-to-speech}") String path) {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
-        factory.setReadTimeout(Duration.ofSeconds(10));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+        this.client = SarvamHttp.restClient(baseUrl, Duration.ofSeconds(10));
         this.apiKey = apiKey;
         this.model = model;
         this.speaker = speaker;
