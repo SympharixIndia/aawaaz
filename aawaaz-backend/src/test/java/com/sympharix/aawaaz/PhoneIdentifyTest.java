@@ -3,6 +3,7 @@ package com.sympharix.aawaaz;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Optional;
@@ -70,5 +71,30 @@ class PhoneIdentifyTest {
     void doesNotMatchOnAPartialTail() {
         // A too-short fragment must not match on the number's tail.
         assertTrue(phone.identify("3598989").isEmpty());
+    }
+
+    // --- POST /api/phone/requests shares the same caller lookup -------------------------------
+
+    @Test
+    void createsTicketForAnyCallerFormat() throws Exception {
+        for (String caller : new String[] {
+                "+917003598989", "07003598989", "7003598989",
+        }) {
+            mvc.perform(post("/api/phone/requests")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"caller\":\"" + caller + "\","
+                                    + "\"text\":\"I need leave tomorrow\",\"language\":\"hi-IN\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.ticketNo").isNumber());
+        }
+    }
+
+    @Test
+    void unregisteredCallerCannotCreateTicket() throws Exception {
+        mvc.perform(post("/api/phone/requests")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caller\":\"9999999999\","
+                                + "\"text\":\"I need leave\",\"language\":\"hi-IN\"}"))
+                .andExpect(status().isNotFound());
     }
 }
