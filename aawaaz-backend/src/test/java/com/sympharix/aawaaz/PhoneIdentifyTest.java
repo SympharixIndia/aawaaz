@@ -62,6 +62,18 @@ class PhoneIdentifyTest {
     }
 
     @Test
+    void identifyReturnsCallerInPlus91Form() throws Exception {
+        // Caller arrives with a trunk prefix; the response normalises it to +91XXXXXXXXXX.
+        mvc.perform(post("/api/phone/identify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"caller\":\"07003598989\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recognized").value(true))
+                .andExpect(jsonPath("$.name").value("Ravi"))
+                .andExpect(jsonPath("$.caller").value("+917003598989"));
+    }
+
+    @Test
     void doesNotMatchAnotherNumber() {
         assertTrue(phone.identify("+919999999999").isEmpty());
         assertTrue(phone.identify("9999999999").isEmpty());

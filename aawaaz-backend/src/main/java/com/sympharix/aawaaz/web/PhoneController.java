@@ -36,8 +36,9 @@ public class PhoneController {
     @PostMapping("/identify")
     public PhoneIdentifyResponse identify(@Valid @RequestBody PhoneIdentifyRequest req) {
         return phone.identify(req.caller())
-                .map(w -> new PhoneIdentifyResponse(true, w.getId(), w.getName(), w.getLanguageCode()))
-                .orElseGet(() -> new PhoneIdentifyResponse(false, null, null, null));
+                .map(w -> new PhoneIdentifyResponse(true, w.getId(), w.getName(),
+                        w.getLanguageCode(), PhoneService.callerNumber(w)))
+                .orElseGet(() -> new PhoneIdentifyResponse(false, null, null, null, null));
     }
 
     @PostMapping("/requests")
