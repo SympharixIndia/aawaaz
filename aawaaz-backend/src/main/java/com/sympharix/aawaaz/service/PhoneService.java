@@ -86,6 +86,16 @@ public class PhoneService {
         return new PhoneTicketResponse(created.getId(), label);
     }
 
+    /**
+     * The worker's number as {@code +91XXXXXXXXXX} (national 10-digit, prefixed with +91) for the
+     * identify response / callbacks; null if no usable 10-digit number is on file.
+     */
+    public static String callerNumber(User worker) {
+        String n = national(nullToEmpty(worker.getPhoneCountryCode())
+                + nullToEmpty(worker.getPhoneNumber()));
+        return n.length() == 10 ? "+91" + n : null;
+    }
+
     /** Safety and health are high urgency — mirrors the kiosk's categoriser. */
     private static boolean isHighUrgency(String categoryKey) {
         return "safety".equals(categoryKey) || "health".equals(categoryKey);
