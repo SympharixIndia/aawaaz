@@ -42,18 +42,20 @@ public class PhoneService {
     }
 
     /**
-     * Find the active worker whose phone matches {@code caller}. Matches on <b>digits only</b> so
-     * formatting differences ({@code +91}, spaces, dashes) don't matter: the stored
-     * {@code countryCode + number} and the incoming ANI are both reduced to digits and compared.
+     * Find the active worker whose phone matches {@code caller}. Matches on the <b>national
+     * 10-digit number</b> (digits only, last 10) so the caller may be passed any of:
+     * {@code +917003598989}, {@code 07003598989}, or a bare {@code 7003598989} — and spaces or
+     * dashes are ignored too. The stored {@code countryCode + number} is reduced the same way, so
+     * the comparison is country-code / prefix agnostic.
      */
     public Optional<User> identify(String caller) {
-        String target = digits(caller);
-        if (target.isEmpty()) {
-            return Optional.empty();
+        String target = national(caller);
+        if (target.length() != 10) {
+            return Optional.empty(); // need a full 10-digit number to match confidently
         }
         for (User u : users.findByUserTypeAndActiveTrueOrderByNameAsc(UserType.WORKER)) {
-            String stored = digits(nullToEmpty(u.getPhoneCountryCode()) + nullToEmpty(u.getPhoneNumber()));
-            if (!stored.isEmpty() && stored.equals(target)) {
+            String stored = national(nullToEmpty(u.getPhoneCountryCode()) + nullToEmpty(u.getPhoneNumber()));
+            if (stored.equals(target)) {
                 return Optional.of(u);
             }
         }
@@ -91,6 +93,16 @@ public class PhoneService {
 
     private static String digits(String s) {
         return s == null ? "" : s.replaceAll("\\D", "");
+    }
+
+    /**
+     * The national 10-digit number: strip to digits, then take the last 10 (dropping a {@code 91}
+     * country code or a {@code 0} trunk prefix). Shorter input is returned as-is so it won't
+     * accidentally match on a partial tail.
+     */
+    private static String national(String s) {
+        String d = digits(s);
+        return d.length() >= 10 ? d.substring(d.length() - 10) : d;
     }
 
     private static String nullToEmpty(String s) {
