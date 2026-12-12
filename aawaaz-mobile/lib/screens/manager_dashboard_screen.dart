@@ -38,23 +38,42 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   String? _error;
   List<RequestDto> _items = [];
   _Filter _filter = _Filter.all;
+  String? _categoryFilter; // null = all categories
   bool _started = false;
 
-  int _countFor(_Filter f) => switch (f) {
-        _Filter.all => _items.length,
-        _Filter.pending =>
-          _items.where((r) => r.status != QueryStatus.resolved).length,
-        _Filter.resolved =>
-          _items.where((r) => r.status == QueryStatus.resolved).length,
+  /// Category display order (safety/health first), used for the filter chips.
+  static const List<String> _categoryOrder = [
+    'safety', 'health', 'early_exit', 'leave', 'advance', 'other',
+  ];
+
+  bool _matchesStatus(RequestDto r, _Filter f) => switch (f) {
+        _Filter.all => true,
+        _Filter.pending => r.status != QueryStatus.resolved,
+        _Filter.resolved => r.status == QueryStatus.resolved,
       };
 
-  List<RequestDto> get _filtered => switch (_filter) {
-        _Filter.all => _items,
-        _Filter.pending =>
-          _items.where((r) => r.status != QueryStatus.resolved).toList(),
-        _Filter.resolved =>
-          _items.where((r) => r.status == QueryStatus.resolved).toList(),
-      };
+  bool _matchesCategory(RequestDto r) =>
+      _categoryFilter == null || r.categoryKey == _categoryFilter;
+
+  /// Status count within the current category filter (so the two filters agree).
+  int _countFor(_Filter f) =>
+      _items.where((r) => _matchesStatus(r, f) && _matchesCategory(r)).length;
+
+  /// Category count within the current status filter (null key = all categories).
+  int _categoryCount(String? key) => _items
+      .where((r) =>
+          _matchesStatus(r, _filter) && (key == null || r.categoryKey == key))
+      .length;
+
+  /// Categories actually present in the day's data, in priority order.
+  List<String> get _presentCategories {
+    final present = _items.map((r) => r.categoryKey).toSet();
+    return _categoryOrder.where(present.contains).toList();
+  }
+
+  List<RequestDto> get _filtered => _items
+      .where((r) => _matchesStatus(r, _filter) && _matchesCategory(r))
+      .toList();
 
   @override
   void didChangeDependencies() {
@@ -96,6 +115,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     );
     if (picked != null) {
       _date = picked;
+      _categoryFilter = null; // a new day may not have the same categories
       _load();
     }
   }
@@ -197,50 +217,56 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
 
   Widget _buildFilters(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    Widget pill(_Filter f, String label) {
-      final selected = _filter == f;
-      return Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(30),
-            onTap: () => setState(() => _filter = f),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              decoration: BoxDecoration(
-                color: selected ? scheme.primary : AawaazColors.fill,
-                borderRadius: BorderRadius.circular(30),
-                border: Border.all(
-                  color: selected ? scheme.primary : AawaazColors.line,
-                ),
-              ),
-              child: Text(
-                '$label  ${_countFor(f)}',
-                style: TextStyle(
-                  color: selected ? Colors.white : scheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13.5,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
 
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-        child: Wrap(
-          children: [
-            pill(_Filter.all, 'All'),
-            pill(_Filter.pending, 'Pending'),
-            pill(_Filter.resolved, 'Resolved'),
+    Widget statusPill(_Filter f, String label) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: _FilterChip(
+            label: '$label  ${_countFor(f)}',
+            selected: _filter == f,
+            color: scheme.primary,
+            onTap: () => setState(() => _filter = f),
+          ),
+        );
+
+    Widget categoryPill(String? key, String label, IconData? icon) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: _FilterChip(
+            label: '$label  ${_categoryCount(key)}',
+            icon: icon,
+            selected: _categoryFilter == key,
+            color: scheme.tertiary,
+            onTap: () => setState(() => _categoryFilter = key),
+          ),
+        );
+
+    final categories = _presentCategories;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Status
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              statusPill(_Filter.all, 'All'),
+              statusPill(_Filter.pending, 'Pending'),
+              statusPill(_Filter.resolved, 'Resolved'),
+            ]),
+          ),
+          // Category
+          if (categories.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                categoryPill(null, 'All', null),
+                for (final c in categories)
+                  categoryPill(c, categoryLabel(c), categoryIcon(c)),
+              ]),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -254,8 +280,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     }
     final items = _filtered;
     if (items.isEmpty) {
-      final what =
-          _filter == _Filter.all ? 'requests' : '${_filter.name} requests';
+      final filtered = _filter != _Filter.all || _categoryFilter != null;
+      final msg = filtered
+          ? 'No requests match these filters.'
+          : 'No requests for this day.';
       final scheme = Theme.of(context).colorScheme;
       return RefreshIndicator(
         onRefresh: _load,
@@ -263,10 +291,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
           const SizedBox(height: 160),
           Icon(Icons.inbox_outlined, size: 56, color: scheme.outline),
           const SizedBox(height: 12),
-          Center(
-            child: Text('No $what for this day.',
-                style: TextStyle(color: scheme.outline)),
-          ),
+          Center(child: Text(msg, style: TextStyle(color: scheme.outline))),
         ]),
       );
     }
@@ -420,6 +445,63 @@ class _RequestCard extends StatelessWidget {
                   onPressed: onEdit,
                   icon: const Icon(Icons.edit_note, size: 20),
                   label: const Text('Reply / update'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A rounded, tappable filter pill (optionally with a leading icon). Selected =
+/// filled with [color]; unselected = light fill with the accent used for the icon.
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _FilterChip({
+    required this.label,
+    this.icon,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(30),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: selected ? color : AawaazColors.fill,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: selected ? color : AawaazColors.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon,
+                    size: 16, color: selected ? Colors.white : color),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected ? Colors.white : scheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13.5,
                 ),
               ),
             ],
